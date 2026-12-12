@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gallnut-flow"
+version = "0.1.0"
+requires-python = ">=3.10"
+description = "Claude Code 多模型开发工作流"
+
+[project.scripts]
+gnf = "gnf.cli:main"
+
+[tool.setuptools]
+packages = ["gnf", "gnf.core", "gnf.adapters", "gnf.adapters.claude", "gnf.project", "gnf.workflow_example"]
+package-dir = {"gnf.workflow_example" = "workflow_example"}
+
+[tool.setuptools.package-data]
+"gnf.core" = ["templates/*.md"]
+"gnf.adapters.claude" = ["*.md", "*.json"]
+"gnf.project" = ["*.json"]
+"gnf.workflow_example" = ["*.html", "*.mjs", "*.json"]
