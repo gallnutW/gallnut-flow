@@ -1,53 +1,179 @@
-import argparse
-from importlib.metadata import version
-import os
-from pathlib import Path
-import sys
+from __future__ import annotations
 
-from gnf.core import dispatch, task, wf
-from gnf.adapters.claude import hooks
+import argparse
+import sys
+from importlib.metadata import version
+from pathlib import Path
+
+from gnf.flows.entrypoint import sync_skills
+from gnf.flows.skills import skills_dir
+from gnf.flows.store import checked, dump_json, lock, resource_path, write_text
 from gnf.project.context import project_root
 
+DEFAULT_ROLES = {
+    "analyst": {
+        "id": "analyst",
+        "name": "分析员",
+        "runner": "current",
+        "model": "",
+        "prompt": "阅读任务说明，给出简洁清晰的执行步骤与风险点。",
+    },
+    "worker": {
+        "id": "worker",
+        "name": "执行者",
+        "runner": "current",
+        "model": "",
+        "prompt": "按已确认方案执行任务，返回改动摘要与结果。",
+    },
+}
 
-def run(argv):
-    handlers = {"task": task.main, "dispatch": dispatch.main, "hook": hooks.main}
-    if argv and argv[0] in handlers:
-        return handlers[argv[0]](argv[1:])
-    parser = argparse.ArgumentParser(prog="gnf", description="Gallnut Flow 多模型开发工作流")
+DEFAULT_FLOWS = {
+    "standard": {
+        "schema_version": 1,
+        "id": "standard",
+        "name": "通用任务流",
+        "initial": "submitted",
+        "terminal": "done",
+        "states": {
+            "submitted": "已提交",
+            "planned": "方案就绪",
+            "approved": "已确认",
+            "done": "已完成",
+        },
+        "events": {
+            "analyze": {
+                "name": "分析方案",
+                "from": "submitted",
+                "to": "planned",
+                "type": "role",
+                "role": "analyst",
+                "prompt": "梳理目标、范围与执行步骤。",
+            },
+            "confirm": {
+                "name": "人工确认",
+                "from": "planned",
+                "to": "approved",
+                "type": "human",
+                "prompt": "核对方案后通过或退回修改。",
+            },
+            "execute": {
+                "name": "执行实现",
+                "from": "approved",
+                "to": "done",
+                "type": "role",
+                "role": "worker",
+                "prompt": "按照已确认方案完成工作并汇报结果。",
+            },
+        },
+    },
+    "minimal": {
+        "schema_version": 1,
+        "id": "minimal",
+        "name": "极简确认流",
+        "initial": "open",
+        "terminal": "done",
+        "states": {
+            "open": "待处理",
+            "done": "已完成",
+        },
+        "events": {
+            "confirm": {
+                "name": "人工确认",
+                "from": "open",
+                "to": "done",
+                "type": "human",
+                "prompt": "确认任务已完成。",
+            },
+        },
+    },
+}
+
+
+def init_project(root: Path) -> int:
+    created = []
+    with lock(root):
+        for kind, entries in (("roles", DEFAULT_ROLES), ("flows", DEFAULT_FLOWS)):
+            for key, data in entries.items():
+                path = resource_path(root, kind, key)
+                if not path.exists():
+                    write_text(path, dump_json(data))
+                    created.append(path.relative_to(root))
+        for directory in (skills_dir(root), checked(root / "Tasks")):
+            if not directory.exists():
+                directory.mkdir(parents=True)
+                created.append(directory.relative_to(root))
+        if not any(skills_dir(root).iterdir()):
+            write_text(skills_dir(root) / ".gitkeep", "")
+        entries = sync_skills(root)
+    if created:
+        for item in created:
+            print("CREATE", item)
+    else:
+        print("项目配置已就绪")
+    for path in entries.values():
+        print("SKILL", path)
+    return 0
+
+
+def run(argv: list[str]) -> int:
+    if argv and argv[0] in (
+        "flow",
+        "start",
+        "resume",
+        "progress",
+        "next",
+        "status",
+        "complete",
+        "approve",
+        "reject",
+    ):
+        from gnf.flows.cli import main as flow_main
+
+        if argv[0] == "flow":
+            return flow_main(argv[1:])
+        if argv[0] == "start":
+            return flow_main(["record", *argv[1:]])
+        return flow_main(argv)
+    parser = argparse.ArgumentParser(prog="gnf", description="Gallnut Flow · 极简任务/状态/角色/事件工作流")
     parser.add_argument("--version", action="version", version="gnf " + version("gallnut-flow"))
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in handlers:
-        sub.add_parser(name)
-    init = sub.add_parser("init", help="接入当前项目")
-    init.add_argument("--dry-run", action="store_true", help="仅预览文件变更")
-    sub.add_parser("doctor", help="检查配置与执行器")
-    demo = sub.add_parser("illustrate", help="启动工作流示例服务")
-    demo.add_argument("--host", "-H", default=os.getenv("HOST") or "127.0.0.1")
-    demo.add_argument("--port", "-p", type=int, default=os.getenv("PORT") or "4173")
+    sub.add_parser("flow", help="任务、状态、角色与事件 CLI")
+    for name, help_text in (
+        ("start", "登记需求与工作流快照"),
+        ("resume", "只读查看断点、阅读顺序和已有产物"),
+        ("progress", "记录当前事件的进度与下一步"),
+        ("next", "读取可执行事件和交接路径"),
+        ("status", "查看任务进度"),
+        ("complete", "提交事件交接文档"),
+        ("approve", "记录人工通过"),
+        ("reject", "记录人工退回"),
+    ):
+        sub.add_parser(name, help=help_text)
+    init = sub.add_parser("init", help="初始化项目并在交互终端打开控制台")
+    init.add_argument("--console", action=argparse.BooleanOptionalAction, help="强制打开或跳过控制台")
+    init.add_argument("--port", "-p", type=int, default=4174, help="控制台端口")
+    console = sub.add_parser("console", help="启动本机控制台")
+    console.add_argument("--port", "-p", type=int, default=4174, help="监听端口（默认 4174）")
     args = parser.parse_args(argv)
-    if args.command == "illustrate":
-        if not 1 <= args.port <= 65535:
-            demo.error("端口应在 1 到 65535 之间")
-        package = Path(__file__).resolve().parent
-        server = package / "workflow_example/server.mjs"
-        if not server.exists():  # editable installation
-            server = package.parent / "workflow_example/server.mjs"
-        os.environ["GNF_ROOT"] = str(project_root(optional=True))
-        os.environ["GNF_PYTHON"] = sys.executable
-        os.execlp("node", "node", str(server), "--host", args.host, "--port", str(args.port))
-    from gnf.adapters.claude.installer import install
-    from gnf.project.doctor import check
-    root = project_root()
+    root = project_root(optional=True)
     if args.command == "init":
-        install(root, args.dry_run)
-        if args.dry_run:
+        init_project(root)
+        if args.console is False or (args.console is None and not (sys.stdin.isatty() and sys.stdout.isatty())):
+            print("运行 gnf console 打开工作流编辑器")
             return 0
-    return check(root)
+        from gnf.console import serve
+
+        return serve(root, args.port, open_browser=True)
+    if args.command == "console":
+        from gnf.console import serve
+
+        return serve(root, args.port)
+    return 1
 
 
-def main():
+def main() -> int:
     try:
         return run(sys.argv[1:])
-    except (ValueError, OSError, wf.WFError) as exc:
+    except (ValueError, OSError) as exc:
         print(f"gnf: {exc}", file=sys.stderr)
         return 1

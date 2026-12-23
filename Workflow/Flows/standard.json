@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "standard",
+  "name": "通用任务流",
+  "initial": "submitted",
+  "terminal": "done",
+  "states": {
+    "submitted": "已提交",
+    "planned": "方案就绪",
+    "approved": "已确认",
+    "done": "已完成"
+  },
+  "events": {
+    "analyze": {
+      "name": "分析方案",
+      "from": "submitted",
+      "to": "planned",
+      "type": "role",
+      "role": "analyst",
+      "prompt": "梳理目标、范围与执行步骤。"
+    },
+    "confirm": {
+      "name": "人工确认",
+      "from": "planned",
+      "to": "approved",
+      "type": "human",
+      "prompt": "核对方案后通过或退回修改。"
+    },
+    "execute": {
+      "name": "执行实现",
+      "from": "approved",
+      "to": "done",
+      "type": "role",
+      "role": "worker",
+      "prompt": "按照已确认方案完成工作并汇报结果。"
+    }
+  }
+}

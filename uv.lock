@@ -1,0 +1,8 @@
+version = 1
+revision = 5
+requires-python = ">=3.10"
+
+[[package]]
+name = "gallnut-flow"
+version = "0.8.0"
+source = { editable = "." }

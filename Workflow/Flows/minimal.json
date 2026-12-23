@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "minimal",
+  "name": "极简确认流",
+  "initial": "open",
+  "terminal": "done",
+  "states": {
+    "open": "待处理",
+    "done": "已完成"
+  },
+  "events": {
+    "confirm": {
+      "name": "人工确认",
+      "from": "open",
+      "to": "done",
+      "type": "human",
+      "prompt": "确认任务已完成。"
+    }
+  }
+}

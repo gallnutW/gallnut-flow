@@ -1,54 +1,127 @@
 # Gallnut Flow
 
-通过 `gnf` 将 Claude Code 的 `/dev` 多模型开发流程接入已有 Git 项目。保留完整路径和短路径、用户拍板、前后端 Worktree、验收、审查、归档和过程记录。
+在控制台画出工作流，在任意能读写项目文件并运行命令的 Agent CLI 中执行。当前会话负责完成工作，gnf 校验状态、保存 Markdown 交接和开发记录。保存后即可关闭控制台，执行任务不需要后台服务。
 
-## 安装
+## 第一次使用
 
-使用 Linux 或 macOS、Python 3.10+、Git。记录器依赖 POSIX 的 fcntl。示例页和离线回归测试需要 Node.js。执行工作流还需要 Claude Code 和配置中使用的执行器。随附配置使用 claude、codex 和 agy，保留原工作流指定的模型 ID。请按本机可用模型调整。
-
-在本仓库根目录执行以下命令。使用普通安装，移动源码目录不会影响已安装的命令。
+需要 Python 3.10+ 和支持 `fcntl` 的系统。运行时只依赖 Python 标准库。在本仓库安装一次。
 
 ```bash
-uv tool install .
-gnf --version
-gnf illustrate
+uv tool install --reinstall .
 ```
 
-也可使用 `pipx install .`。移动源码后，若需要从新路径重新安装，在新目录执行 `uv tool install --reinstall .`。确保 Claude Code 启动环境中的 PATH 可以找到 gnf。
+进入要使用工作流的项目，运行 `gnf init`。在交互终端中，gnf 会初始化项目、启动本机控制台并尝试打开浏览器。默认地址为 [http://127.0.0.1:4174/](http://127.0.0.1:4174/)。按 Ctrl+C 关闭控制台。
 
-## 接入业务项目
+- 只生成文件用 `gnf init --no-console`。非交互环境默认只生成文件，可以用 `--console` 显式打开。
+- 之后用 `gnf console` 重新编辑，端口可以通过 `--port` 修改。
+- 项目中已有的同名配置会保留。已有 `Workflow/Flows/` 的旧项目沿用 `Workflow/` 目录。新版在新项目中使用 `Flow/`。
+- 新项目默认保留 `Tasks/` 供 Git 跟踪。旧项目如有 `/Tasks/` 忽略规则，可按需要调整。gnf 不会自动提交文件。
 
-在已有初始提交的目标 Git 仓库中执行。
+## 从控制台到 Agent
 
-```bash
-gnf init --dry-run
-gnf init
-gnf doctor
-gnf dispatch config
-git diff
-git status --short
+1. **角色**　填写角色职责，按需上传或导入 Skills。默认由当前会话扮演角色。本机 Agent、模型和思考强度作为偏好提供给调用者，gnf 不会启动或切换模型。
+2. **工作流**　新建工作流，点击状态或事件编辑属性。点击状态旁的加号插入一步。将状态底部的圆点拖到另一状态可新建事件，拖到事件可增加前置条件，拖到空白处可创建后续事件和状态。点击标题修改入口和出口。
+3. **保存**　点击「保存」或按 Ctrl/⌘ + S。每个工作流都会生成一份独立的项目 Skill。
+4. **任务**　在「任务」页点击「新建」，填写名称和任务说明，选一个工作流。也可以从工作流页点击「新建任务」预选当前工作流。创建后任务处于「未开始」，可关闭控制台。多个任务可以共用同一工作流。
+
+例如，在项目根目录打开任意能读写文件并运行命令的 Agent CLI，告诉它
+
+> 请执行 Tasks 下的「博客文章搜索」任务。
+
+Agent 读取 `Tasks/博客文章搜索/AGENTS.md`，根据其中的指引读取需求、工作流 Skill 和已有进度。创建任务时即保存工作流和角色快照，首次执行时才标记入口状态已到达。中断后只需告诉新会话「继续 Tasks 下的博客文章搜索任务」。如果 CLI 没有主动查找子目录指引，可直接让它读取该目录的 `AGENTS.md`。
+
+任务名就是目录名，支持中文、空格及常见标点。同一项目下不能重名，大小写和 Unicode 等价写法视为同名。请避免路径分隔符和首尾空格。控制台只能创建、删除和查看任务。点击流程图节点可查看进度、交接和产物，人工确认在会话中完成。删除会移除对应的整个任务目录，包含全部日志和产物，保留工作流及其他任务。
+
+## 项目文件
+
+```text
+Flow/
+├── standard.json                      工作流定义
+├── minimal.json                       另一条工作流
+├── Roles/analyst.json                 可复用的角色
+└── Skills/                            用户上传或导入的技能
+.agents/skills/
+├── gnf-standard/SKILL.md              通用任务流入口
+└── gnf-minimal/SKILL.md               极简确认流入口
+Tasks/blog-search/
+├── AGENTS.md                          当前任务的 Agent 入口和接续指引
+├── task.md                            任务需求，入口状态的产物说明指向这里
+├── task.json                          任务 ID、名称和工作流引用
+├── Events/analyze.md                  分析事件的说明、必读文件与输出路径
+├── States/
+│   ├── submitted/
+│   │   ├── 状态说明.md
+│   │   └── 产物说明.md                  分析事件的输入
+│   ├── planned/
+│   │   ├── 状态说明.md
+│   │   └── 产物说明.md                  分析的输出，也是人工确认的输入
+│   └── …                              其余状态的目录结构相同
+├── Logs/Handoffs/                     返工前的历史产物说明
+├── Logs/events.jsonl                  逐条追加的开发记录
+├── Runtime/definition.json            创建任务时的工作流和角色
+└── Runtime/state.json                 当前进度
 ```
 
-初始化会安装 .claude/commands/dev.md，向 CLAUDE.md 添加 GNF 区域，合并 .claude/settings.json 中的权限和五个 Hook 事件，补充 .gitignore 并创建任务目录。权限包含敏感文件读取限制和部分命令的询问规则。已有的同名命令或旧工作流钩子冲突时停止。首次安装后检查并提交接入文件，便于新 Worktree 继承配置。gnf 不自动提交。
+工作流和角色都能直接编辑 JSON，文件名去掉扩展名后应与 `id` 一致。工作流定义包含 `states`、`initial`、`terminal` 和 `events`，可选 `layout` 记录节点坐标。事件的 `from` 可填写一个状态 ID 或一组 ID。全部前置状态就绪后才能完成该事件。每个非入口状态只允许一个事件产出。
 
-项目角色配置在 .claude/workflow/config.json，本机差异放在同目录的 config.local.json。指定模型为 null 或 "default" 可沿用对应执行器默认设置。诊断只检查本地命令和配置，不验证模型授权。缺少执行器时 init 会保留接入文件并返回非零状态，修正后重新运行 gnf doctor。
+直接新增或改名工作流后运行 `gnf flow sync` 生成入口。控制台保存时自动同步，删除工作流时会移除对应的生成文件。已有的用户自定义同名 Skill 或手工修改过的生成文件会触发冲突提示。不同任务使用独立目录，已启动任务沿用创建任务时的工作流和角色，挂载技能按项目内的当前路径读取。
 
-在项目根目录重新启动 Claude Code，输入 `/dev <需求>`。用以“拍板”开头的消息通过方案，用 `/dev resume` 恢复，或用 `/dev abandon` 放弃并归档。终端可用 `gnf task current` 和 `gnf task check <任务ID>` 查看进度。任务与归档保存在项目 .ai/ 下，过程日志保存在 workflow_records/ 下。
+## Markdown 交接
 
-## 工作流讲解
+工作流中的状态是节点，事件是从前置状态到目标状态的有向边。编辑状态时可填写状态说明，对应 JSON 中的 `state_descriptions`，按状态 ID 保存。事件说明由事件的 `prompt`、角色职责和连线共同生成。修改模板仅影响以后创建的任务。
 
-运行 `gnf illustrate` 启动随包分发的 workflow_example/server.mjs，打开 http://127.0.0.1:4173，按 Ctrl+C 停止。支持 `--port 8080` 和 `--host 0.0.0.0`，也可通过 PORT 和 HOST 设置。指定对外监听时，网络内其他设备也能看到角色和模型配置。网页从启动目录所属项目读取配置，未接入时展示引擎默认值。无需 npm install。
+1. 事件开始时，角色必须先读 `gnf next` 返回的 `event_file`，例如 `Events/analyze.md`。依照 `read_first` 阅读前置状态说明、全部 `inputs` 里的产物说明、目标状态说明和技能。根据产物说明中的路径找到真正的项目资料。汇合事件要读齐每个来源的说明。
+2. 完成工作后，在 `output` 指定的目标状态 `产物说明.md` 中写下结果、项目文件位置、使用方法和注意事项。产物保留在项目原位。任务目录只记录说明和历史。
+3. 产物说明在提交前是草稿。提交时 gnf 检查事件说明、状态说明和上游产物说明是否存在且非空，并拒绝空交接。实际阅读和核对由当前 Agent 负责。
 
-## 维护与测试
+以状态 `planned` 的产物说明为例，正文可以自由编写。
 
-交互入口在 gnf/cli.py，Claude Code 适配器在 gnf/adapters/claude，工作流引擎和角色模板在 gnf/core，项目路径、默认配置和环境检查在 gnf/project。第一版沿用前后端两个开发角色。
+```md
+# 搜索方案已就绪
 
-以下命令在独立虚拟环境测试安装包。自检使用临时 Git 仓库和模拟执行器，安装测试要求默认执行器在 PATH 中。
+设计说明在 docs/search/design.md。
+请先阅读其中的索引策略，再查看 src/search/ 下的实现。
+移动端键盘操作仍需验证。
+```
+
+将文档写到 `output` 后用 `gnf complete` 提交，也可通过 `--file 路径.md` 或 `--file -` 提供内容。每次推进后重新读取 `gnf next`。人工事件需要用户明确决定。通过时自动保存包含意见与上游文档位置的 Markdown，退回后旧说明归档至 `Logs/Handoffs/`，新一轮继续使用同一个目标路径，并带回修改意见。
+
+## 中断后继续
+
+新会话从 `gnf resume "Tasks/任务名"` 开始，不记得名称时先用 `gnf flow list` 查找。返回的 `workflow_skill` 指向对应工作流的 Skill。该命令与 `gnf next` 一样只读取记录。即使此前意外中断，也无需先执行暂停命令。
+
+- 对照 `completed` 和 `handoffs` 核对已完成的事件。优先接续 `ready` 中标为 `in_progress` 的事件。每个并行分支有各自的轮次、最后进度和阅读顺序。
+- 依次读取 `read_first`，核对 `progress` 提到的工作和项目实际文件。`draft` 为真表示本轮已写交接稿、尚未提交。先核实结果，避免重复执行。缺失文件或技能会列在 `missing_files` 和 `missing_skills` 中。
+- 处于 `waiting` 的人工事件仍需用户明确答复。完成的任务不会重新开启。未开始的任务在会话中用 `gnf flow start "Tasks/任务名"` 登记，旧版暂停记录在用户明确要求继续后可直接记录进度。
+- 新会话只能恢复已经落盘的内容。Agent 在开始角色工作、取得关键进展或遇到阻塞时调用 `gnf progress`。控制台的“进行中”代表最近一次记录，无法判断原会话是否在线。进度快照缺失或 JSON 损坏时，gnf 从完整的日志条目重建记录。
+
+点击任务图中的状态，查看状态说明和产物说明。点击事件，查看事件说明、输入和输出。旧项目升级后执行一次 `gnf flow sync` 更新工作流 Skill 和任务指引，将旧版编号交接文件归档到 `Logs/Handoffs/States/`，并为当前轮次建立固定路径。旧版实际产物仍留在原处。
+
+## 手动验证
+
+假设已在控制台创建任务 `blog-search`。命令接受任务名或 `Tasks/任务名`。如果明确要求 Agent 直接新建任务，也可以使用 `gnf start standard --name blog-search --requirement "为博客添加文章搜索"` 一次性创建任务并登记快照。
 
 ```bash
-uv venv
-source .venv/bin/activate
-uv pip install .
-python tests/selftest.py
-python tests/test_install.py
+gnf resume Tasks/blog-search
+# 仅在返回 draft 且用户要求执行时记录入口
+gnf flow start Tasks/blog-search
+gnf progress blog-search --event analyze --round 1 --note "已梳理文章结构，下一步核对索引策略"
+# 换会话时读取断点
+gnf resume blog-search
+# 真实方案已写好后，提交对应的交接文档
+gnf complete blog-search --event analyze --round 1 --file plan-handoff.md
+# 用户确认通过后记录决定
+gnf approve blog-search --event confirm --round 1 --comment "同意"
+# 实现并验证后提交最终交接
+gnf complete blog-search --event execute --round 1 --file result-handoff.md
+gnf status blog-search
+gnf flow events blog-search
+```
+
+如果用户要求返工，在审批环节用 `gnf reject blog-search --event confirm --round 1 --comment "补充移动端方案"`。随后按 `next` 返回的最新轮次执行。可以用 `gnf flow list` 查看所有任务，用 `gnf flow flows`、`gnf flow roles`、`gnf flow skills` 查看项目配置。
+
+## 测试
+
+```bash
+python3 -m unittest discover -s tests -v
 ```

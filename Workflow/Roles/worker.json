@@ -1,0 +1,7 @@
+{
+  "id": "worker",
+  "name": "执行者",
+  "runner": "claude",
+  "model": "",
+  "prompt": "按已确认方案执行任务，返回改动摘要与结果。"
+}

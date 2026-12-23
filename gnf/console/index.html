@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Gallnut Flow</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/flow-canvas.js" defer></script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path
+            d="M5 24V11a4 4 0 0 1 4-4h17M5 24l9-9h12"
+            stroke="#1761d6"
+            stroke-width="5"
+            stroke-linejoin="round"
+          />
+          <circle cx="26" cy="7" r="4" fill="#153f97" />
+          <circle cx="26" cy="15" r="4" fill="#06a48a" />
+          <circle cx="5" cy="24" r="4" fill="#1761d6" /></svg
+        >Gallnut Flow
+      </div>
+      <nav aria-label="主导航">
+        <button data-tab="tasks">任务</button>
+        <button data-tab="flows">工作流</button>
+        <button data-tab="roles">角色</button>
+      </nav>
+      <div class="tools">
+        <button id="project" class="plain" title="查看项目文件"></button>
+        <button id="reload" class="plain" title="重新读取项目文件" aria-label="重新读取项目文件"></button>
+      </div>
+    </header>
+    <main>
+      <aside id="rail"></aside>
+      <section id="workspace" aria-label="工作区"></section>
+    </main>
+    <dialog aria-labelledby="dialog-title"></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
