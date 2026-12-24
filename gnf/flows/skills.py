@@ -7,7 +7,6 @@ import json
 import re
 from pathlib import Path
 
-from .entrypoint import skill_name
 from .store import (
     ID_RE,
     LIMIT,
@@ -417,7 +416,6 @@ def inspect_project(root: Path) -> dict:
                 continue
             docs.append({"path": f.relative_to(root).as_posix(), "name": f.name, "size": f.stat().st_size})
 
-    generated = {skill_name(f["id"]) for f in list_resources(root, "flows") if "error" not in f}
     detected_skills: list[dict] = []
     for rel_dir in EXTERNAL_SKILL_DIRS:
         base = root / rel_dir
@@ -425,8 +423,6 @@ def inspect_project(root: Path) -> dict:
             continue
         for entry in sorted(base.iterdir()):
             if entry.is_symlink() or entry.name.startswith("."):
-                continue
-            if rel_dir == ".agents/skills" and entry.name in generated:
                 continue
             sid = slugify_id(entry.name)
             info = _describe_entry(root, entry, sid, rel_dir)

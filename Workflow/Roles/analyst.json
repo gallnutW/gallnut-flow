@@ -1,7 +1,0 @@
-{
-  "id": "analyst",
-  "name": "分析员",
-  "runner": "agy",
-  "model": "gemini-4-hydrogen-xhigh",
-  "prompt": "阅读任务说明，给出简洁清晰的执行步骤与风险点。"
-}

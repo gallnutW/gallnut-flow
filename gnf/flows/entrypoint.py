@@ -21,6 +21,32 @@ from .store import (
 )
 
 
+ROOT_GUIDE = """<!-- GNF:START -->
+## Gallnut Flow
+
+仅在用户询问工作流、查看任务或明确要求使用 gnf、执行或继续已有任务时使用以下指引。普通开发请求无需启动工作流。
+
+- 在项目根目录运行 `gnf flow flows` 查看工作流，运行 `gnf flow list` 查找任务。
+- 执行或继续任务前，确认任务名，读取 `.gnf/Tasks/<任务名>/AGENTS.md`，按其中的指引读取需求、工作流 Skill 并用 `gnf resume` 核对进度。
+- 仅在用户明确要求时新建任务。遇到人工确认时等待用户决定。
+<!-- GNF:END -->
+"""
+
+
+def install_root_guide(path: Path) -> bool:
+    """Append once, keeping project instructions and local edits intact."""
+    checked(path)
+    data = path.read_bytes() if path.exists() else b""
+    if b"<!-- GNF:START -->" in data.splitlines():
+        return False
+    newline = b"\r\n" if b"\r\n" in data else b"\n"
+    with path.open("ab") as file:
+        if data:
+            file.write(newline if data.endswith(b"\n") else newline * 2)
+        file.write(ROOT_GUIDE.encode().replace(b"\n", newline))
+    return True
+
+
 def skill_name(key: str) -> str:
     slug = re.sub("[^a-z0-9]+", "-", ident(key).lower()).strip("-")
     if slug != key or len(slug) > 59:
@@ -29,7 +55,7 @@ def skill_name(key: str) -> str:
 
 
 def skill_path(root: Path, key: str) -> Path:
-    return checked(root / ".agents" / "skills" / skill_name(key) / "SKILL.md")
+    return checked(root / ".gnf/skills" / skill_name(key) / "SKILL.md")
 
 
 def _signed(key: str, body: str) -> str:
@@ -38,12 +64,12 @@ def _signed(key: str, body: str) -> str:
 
 def render_task_guide(name: str, workflow: str) -> str:
     """A local entry point for any CLI that can read the task directory."""
-    task = shlex.quote(f"Tasks/{name}")
+    task = shlex.quote(f".gnf/Tasks/{name}")
     return f"""# 任务执行入口
 
 仅在用户要求执行或继续本目录的任务时使用。由当前 Agent 会话负责执行，保留已有记录，不新建同名任务。
 
-1. 阅读本目录的 `task.md` 和项目根目录下的 `.agents/skills/{skill_name(workflow)}/SKILL.md`。从项目根目录读取进度，确认 workflow 为 `{workflow}`。
+1. 阅读本目录的 `task.md` 和项目根目录下的 `.gnf/skills/{skill_name(workflow)}/SKILL.md`。从项目根目录读取进度，确认 workflow 为 `{workflow}`。
 
     ~~~sh
     gnf resume {task}
@@ -74,7 +100,7 @@ description: {json.dumps(description, ensure_ascii=False)}
 
 在项目根目录工作。由用户打开的当前会话承担各角色，遵循流程范本，及时记录进度。gnf 只读写项目记录，不会调度 Agent。runner、model 和 effort 仅为偏好。
 
-1. 用户指定 Tasks 下的任务时，先读该目录的 AGENTS.md 和 task.md，执行 `gnf resume 任务路径`，核对 workflow 是 `{key}`。所有命令的任务路径都是一个参数，使用本目录 AGENTS.md 中已转义的路径。仅当 status 为 draft 且用户要求执行时，使用 `gnf flow start 任务路径` 记录任务入口。已登记的任务直接接续，不确定时用 `gnf flow list` 核对。仅用户明确要求新建任务时才用 `gnf start {key} --name "任务名" --requirement "需求"`。
+1. 用户指定 .gnf/Tasks 下的任务时，先读该目录的 AGENTS.md 和 task.md，执行 `gnf resume 任务路径`，核对 workflow 是 `{key}`。所有命令的任务路径都是一个参数，使用本目录 AGENTS.md 中已转义的路径。仅当 status 为 draft 且用户要求执行时，使用 `gnf flow start 任务路径` 记录任务入口。已登记的任务直接接续，不确定时用 `gnf flow list` 核对。仅用户明确要求新建任务时才用 `gnf start {key} --name "任务名" --requirement "需求"`。
 2. 只处理 ready 中的事件，优先接续 in_progress。每次承担角色时必须先读 event_file 指定的事件说明，再依 read_first 顺序读状态说明、全部 inputs 中的产物说明和角色技能。按文档指向的位置读取真实资料。结合 progress、feedback 和工作区现状核对进展。draft 为真时检查 output 中的未提交稿。不要重复有副作用的操作。missing_files 或 missing_skills 非空时先报告缺失内容并确认如何继续。
 3. 开始角色工作、取得关键进展、遇到阻塞或准备交接会话时，用 `gnf progress 任务路径 --event 事件ID --round 轮次 --note "已做什么、正在做什么、关键路径和下一步"` 留下断点。所有命令使用本轮返回的 event 和 round。
 4. 真实产物留在所属项目的位置，无需复制到任务目录。完成后只在 output 指向的目标状态 `产物说明.md` 写自由格式 Markdown。总结结果，告诉下一位执行者要读什么、去哪里读、如何使用、验证结果及注意事项。再执行 `gnf complete 任务路径 --event 事件ID --round 轮次`，也可加 `--file 路径.md` 提交已有说明。不要改写上游状态文件。
@@ -121,13 +147,6 @@ def sync_skills(root: Path) -> dict:
             continue
         workflow = data.get("workflow")
         if data.get("id") == name and isinstance(workflow, str) and workflow in entries:
-            current = render_task_guide(name, workflow)
-            previous = current.split("3. 依据返回的 ready")[0].replace(
-                "用以下命令记录任务入口", "用以下命令登记当前工作流和角色快照"
-            ) + (
-                "3. 依据返回的 ready 及 read_first 接续，按 Skill 记录进度、提交交接。"
-                "任务产物放在各事件的 artifacts_dir，交接写到 output。需要人工确认时等待用户答复，已完成时直接汇报结果。\n"
-            )
-            if not guide.exists() or (guide.is_file() and read_text(guide) == previous):
-                write_text(guide, current)
+            if not guide.exists():
+                write_text(guide, render_task_guide(name, workflow))
     return entries

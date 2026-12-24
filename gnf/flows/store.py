@@ -14,7 +14,6 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-KINDS = {"flows": "Flows", "roles": "Roles"}
 LIMIT = 1024 * 1024
 ID_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
 RESERVED_KEYS = ("constructor", "__proto__", "prototype")
@@ -144,19 +143,15 @@ def remove_dir(path: Path) -> None:
 
 
 def flow_root(root: Path) -> Path:
-    # Existing checkouts keep their original tree without copying users' files.
-    if not (root / "Flow").exists() and (root / "Workflow").is_dir():
-        return checked(root / "Workflow")
-    return checked(root / "Flow")
+    return checked(root / ".gnf/Flow")
 
 
 def resource_dir(root: Path, kind: str) -> Path:
-    if kind not in KINDS:
-        raise ValueError(f"不支持的资源类型：{kind}")
-    base = flow_root(root)
-    if base.name == "Flow" and kind == "flows":
-        return base
-    return checked(base / KINDS[kind])
+    if kind == "flows":
+        return flow_root(root)
+    if kind == "roles":
+        return checked(flow_root(root) / "Roles")
+    raise ValueError(f"不支持的资源类型：{kind}")
 
 
 def resource_path(root: Path, kind: str, key: str) -> Path:
@@ -181,12 +176,12 @@ def task_name(value: str) -> str:
 
 
 def task_path(root: Path, key: str) -> Path:
-    return checked(root / "Tasks" / task_name(key))
+    return checked(root / ".gnf/Tasks" / task_name(key))
 
 
 def task_names(root: Path) -> list[str]:
     items = []
-    for entry in sorted(checked(root / "Tasks").glob("*")):
+    for entry in sorted(checked(root / ".gnf/Tasks").glob("*")):
         if entry.is_symlink() or not entry.is_dir() or not (entry / "task.json").is_file():
             continue
         try:
@@ -291,7 +286,7 @@ def delete_resource(root: Path, kind: str, key: str) -> dict:
                     break
     elif kind == "flows":
         for tid in task_names(root):
-            tf = checked(root / "Tasks" / tid / "task.json")
+            tf = checked(root / ".gnf/Tasks" / tid / "task.json")
             if tf.is_file():
                 try:
                     t = parse_json(read_text(tf))

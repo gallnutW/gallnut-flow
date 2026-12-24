@@ -8,7 +8,7 @@ def project_root(explicit=None, *, optional=False):
         return Path(explicit).resolve()
     cwd = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
     for folder in (cwd, *cwd.parents):
-        if (folder / "Flow").is_dir() or (folder / "Workflow/Flows").is_dir() or (folder / ".git").exists():
+        if (folder / ".gnf").is_dir() or (folder / ".git").exists():
             return folder
     if optional:
         return cwd

@@ -32,7 +32,7 @@ def present(path: Path) -> bool:
 
 def initialize(base: Path, flow: dict, roles: dict) -> None:
     """Materialize the graph without marking any event as started."""
-    prefix = f"Tasks/{base.name}/"
+    prefix = f".gnf/Tasks/{base.name}/"
     plan = build_plan(flow)
 
     def create(path: str, content: str):
@@ -103,6 +103,6 @@ def node_documents(base: Path, flow: dict, kind: str, key: str) -> list[dict]:
     for path in paths:
         file = checked(base / path)
         result.append(
-            {"path": f"Tasks/{base.name}/{path}", "content": read_text(file) if file.is_file() else None}
+            {"path": f".gnf/Tasks/{base.name}/{path}", "content": read_text(file) if file.is_file() else None}
         )
     return result

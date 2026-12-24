@@ -125,10 +125,10 @@ class TestStoreAndGraph(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             init_project(root)
-            self.assertTrue((root / "Flow/Skills").is_dir())
+            self.assertTrue((root / ".gnf/Flow/Skills").is_dir())
             with self.assertRaises(Conflict):
                 delete_resource(root, "roles", "analyst")
-            target = root / "Flow/Roles/evil.json"
+            target = root / ".gnf/Flow/Roles/evil.json"
             target.symlink_to("/etc/hosts")
             with self.assertRaises(ValueError):
                 load_resource(root, "roles", "evil")
@@ -148,7 +148,7 @@ class TestSkillsProjectAndAgents(unittest.TestCase):
 
             # Single-file skill
             sk = save_skill(root, "review-guide", {"name": "审查指南", "description": "规范", "content": ""})
-            self.assertEqual(sk["path"], "Flow/Skills/review-guide.md")
+            self.assertEqual(sk["path"], ".gnf/Flow/Skills/review-guide.md")
 
             # Attach to role -> delete blocked with Conflict
             save_resource(
@@ -170,10 +170,10 @@ class TestSkillsProjectAndAgents(unittest.TestCase):
                 read_project_file(root, "../etc/passwd")
             self.assertIn("Demo Repo", read_project_file(root, "README.md")["content"])
 
-            # Import detected skill folder into Flow/Skills/
+            # Import detected skill folder into .gnf/Flow/Skills/
             imported = import_project_skill(root, ".claude/skills/lint-helper")
             self.assertEqual(imported["kind"], "dir")
-            self.assertEqual(imported["path"], "Flow/Skills/lint-helper")
+            self.assertEqual(imported["path"], ".gnf/Flow/Skills/lint-helper")
             self.assertEqual({f["path"] for f in imported["files"]}, {"SKILL.md", "notes.md"})
             delete_skill(root, "lint-helper")
 
@@ -253,7 +253,7 @@ class TestLifecycle(unittest.TestCase):
             init_project(root)
             env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]))
             proc = subprocess.run(
-                [sys.executable, "-m", "gnf", "flow", "validate", str(root / "Flow/standard.json")],
+                [sys.executable, "-m", "gnf", "flow", "validate", str(root / ".gnf/Flow/standard.json")],
                 cwd=root,
                 env=env,
                 capture_output=True,

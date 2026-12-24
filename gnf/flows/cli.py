@@ -14,7 +14,7 @@ from gnf.project.context import project_root
 from .entrypoint import sync_skills
 from .service import request
 from .store import lock, parse_json, task_name
-from .tasks import next_steps, save_task, sync_task_documents, task_action
+from .tasks import next_steps, save_task, task_action
 
 
 def main(argv: list[str]) -> int:
@@ -34,7 +34,7 @@ def main(argv: list[str]) -> int:
     for cmd in ("next", "status", "resume"):
         sub.add_parser(cmd, help="读取任务进度和可执行事件").add_argument("id")
     create = sub.add_parser("record", help="登记新任务，不启动 Agent")
-    create.add_argument("--name", "--id", help="任务名称，也是 Tasks 下的目录名")
+    create.add_argument("--name", "--id", help="任务名称，也是 .gnf/Tasks 下的目录名")
     create.add_argument("flow")
     req_group = create.add_mutually_exclusive_group(required=True)
     req_group.add_argument("--requirement")
@@ -62,7 +62,7 @@ def main(argv: list[str]) -> int:
     root = project_root(optional=True)
     cmd = args.command
     if hasattr(args, "id"):
-        key = task_name(args.id.removeprefix("./").removeprefix("Tasks/").removesuffix("/"))
+        key = task_name(args.id.removeprefix("./").removeprefix(".gnf/Tasks/").removesuffix("/"))
         url = "/api/tasks/" + quote(key, safe="")
 
     if cmd in ("next", "status", "resume"):
@@ -70,7 +70,6 @@ def main(argv: list[str]) -> int:
     elif cmd == "sync":
         with lock(root):
             result = sync_skills(root)
-            sync_task_documents(root)
     elif cmd == "list":
         result = request(root, "GET", "/api/tasks")
     elif cmd == "flows":

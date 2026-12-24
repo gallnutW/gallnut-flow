@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import argparse
 import sys
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from gnf.flows.entrypoint import sync_skills
+from gnf.flows.entrypoint import install_root_guide, sync_skills
 from gnf.flows.skills import skills_dir
 from gnf.flows.store import checked, dump_json, lock, resource_path, write_text
 from gnf.project.context import project_root
@@ -89,21 +89,46 @@ DEFAULT_FLOWS = {
 }
 
 
+def ignore_workspace(root: Path, names: list[str]) -> None:
+    path = checked(root / ".gitignore")
+    data = path.read_bytes() if path.exists() else b""
+    existing = data.splitlines()
+    rules = [f"/{name}".encode() for name in names]
+    missing = [rule for rule in rules if rule not in existing]
+    if not missing:
+        return
+    newline = b"\r\n" if b"\r\n" in data else b"\n"
+    with path.open("ab") as file:
+        if data and not data.endswith(b"\n"):
+            file.write(newline)
+        file.write(newline.join(missing) + newline)
+
+
+def init_entrypoint(root: Path) -> None:
+    path = root / "AGENTS.md"
+    new = not path.exists() and not path.is_symlink()
+    ignore_workspace(root, [".gnf/", path.name] if new else [".gnf/"])
+    if path.is_symlink():
+        print(f"跳过符号链接 {path.name}", file=sys.stderr)
+    elif install_root_guide(path):
+        print("CREATE" if new else "APPEND", path.name)
+
+
 def init_project(root: Path) -> int:
     created = []
     with lock(root):
+        checked(root / ".gnf")
+        init_entrypoint(root)
         for kind, entries in (("roles", DEFAULT_ROLES), ("flows", DEFAULT_FLOWS)):
             for key, data in entries.items():
                 path = resource_path(root, kind, key)
                 if not path.exists():
                     write_text(path, dump_json(data))
                     created.append(path.relative_to(root))
-        for directory in (skills_dir(root), checked(root / "Tasks")):
+        for directory in (skills_dir(root), checked(root / ".gnf/Tasks")):
             if not directory.exists():
                 directory.mkdir(parents=True)
                 created.append(directory.relative_to(root))
-        if not any(skills_dir(root).iterdir()):
-            write_text(skills_dir(root) / ".gitkeep", "")
         entries = sync_skills(root)
     if created:
         for item in created:
@@ -135,7 +160,11 @@ def run(argv: list[str]) -> int:
             return flow_main(["record", *argv[1:]])
         return flow_main(argv)
     parser = argparse.ArgumentParser(prog="gnf", description="Gallnut Flow · 极简任务/状态/角色/事件工作流")
-    parser.add_argument("--version", action="version", version="gnf " + version("gallnut-flow"))
+    try:
+        release = version("gallnut-flow")
+    except PackageNotFoundError:
+        release = "dev"
+    parser.add_argument("--version", action="version", version="gnf " + release)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("flow", help="任务、状态、角色与事件 CLI")
     for name, help_text in (

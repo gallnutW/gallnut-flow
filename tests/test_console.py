@@ -85,7 +85,7 @@ class TestConsoleServer(unittest.TestCase):
         self.assertEqual(code, 403)
 
     def test_file_edits_and_save_conflicts(self):
-        path = self.root / "Flow/Roles/analyst.json"
+        path = self.root / ".gnf/Flow/Roles/analyst.json"
         role = json.loads(path.read_text(encoding="utf-8"))
         role.update(effort="high", extension={"keep": True})
         path.write_text(json.dumps(role), encoding="utf-8")
@@ -137,7 +137,7 @@ class TestConsoleServer(unittest.TestCase):
             body={"filename": "style-check.md", "content": "# Style\nKeep it concise.\n"},
         )
         self.assertEqual(code, 200)
-        self.assertEqual(json.loads(raw)["path"], "Flow/Skills/style-check.md")
+        self.assertEqual(json.loads(raw)["path"], ".gnf/Flow/Skills/style-check.md")
 
         code, _ = self._req(
             "/api/roles/helper",
@@ -174,9 +174,9 @@ class TestConsoleServer(unittest.TestCase):
         )
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(raw)["layout"]["states"]["b"]["x"], 450)
-        skill = self.root / ".agents/skills/gnf-custom/SKILL.md"
+        skill = self.root / ".gnf/skills/gnf-custom/SKILL.md"
         self.assertIn("gnf start custom", skill.read_text(encoding="utf-8"))
-        self.assertTrue((self.root / "Flow/custom.json").is_file())
+        self.assertTrue((self.root / ".gnf/Flow/custom.json").is_file())
         self.assertEqual(self._req("/api/roles/helper", method="DELETE")[0], 409)
 
         # Project reader allows README.md and blocks .env
@@ -219,7 +219,7 @@ class TestConsoleServer(unittest.TestCase):
         self.assertEqual(task["status"], "draft")
         self.assertEqual(task["ready"], [])
         self.assertEqual(task["state"]["steps"], {})
-        base = self.root / "Tasks" / name
+        base = self.root / ".gnf/Tasks" / name
         self.assertTrue((base / "Runtime/definition.json").exists())
         self.assertIn("gnf-standard/SKILL.md", (base / "AGENTS.md").read_text())
         self.assertEqual((base / "task.md").read_text().strip(), "添加搜索")
@@ -240,25 +240,25 @@ class TestConsoleServer(unittest.TestCase):
         newer = json.loads(self._req(route)[1])
         self.assertEqual(self._req(route + "?revision=" + newer["revision"], "DELETE")[0], 200)
         self.assertFalse(base.exists())
-        self.assertTrue((self.root / "Tasks" / second / "task.md").is_file())
-        self.assertTrue((self.root / "Flow/standard.json").is_file())
+        self.assertTrue((self.root / ".gnf/Tasks" / second / "task.md").is_file())
+        self.assertTrue((self.root / ".gnf/Flow/standard.json").is_file())
 
     def test_task_name_boundaries_and_unrelated_files(self):
         payload = {"workflow": "minimal", "requirement": "内容"}
         for name in (".", "..", "a/b", "a\\b", "../Flow", "", " ", ".git", "a\nb", "字" * 86):
             self.assertEqual(self._req("/api/tasks", "POST", dict(payload, name=name))[0], 400)
-        (self.root / "Tasks/link").symlink_to(self.root / "Flow", target_is_directory=True)
-        (self.root / "Tasks/notes").mkdir()
+        (self.root / ".gnf/Tasks/link").symlink_to(self.root / ".gnf/Flow", target_is_directory=True)
+        (self.root / ".gnf/Tasks/notes").mkdir()
         for name in ("link", "notes", "..%2FFlow", "%2E%2E"):
             self.assertEqual(self._req("/api/tasks/" + name, "DELETE")[0], 400)
-        self.assertTrue((self.root / "Tasks/notes").is_dir())
-        self.assertTrue((self.root / "Flow/standard.json").is_file())
+        self.assertTrue((self.root / ".gnf/Tasks/notes").is_dir())
+        self.assertTrue((self.root / ".gnf/Flow/standard.json").is_file())
 
     def test_task_execution_is_read_only_and_documents_are_scoped_to_node(self):
         data = {"name": "demo", "workflow": "standard", "requirement": "测试"}
         save_task(self.root, data)
         task_action(self.root, "demo", {"action": "start"})
-        base = self.root / "Tasks/demo"
+        base = self.root / ".gnf/Tasks/demo"
         task_action(self.root, "demo", {"action": "complete", "event": "analyze", "markdown": "交接"})
 
         def snapshot():
@@ -274,7 +274,7 @@ class TestConsoleServer(unittest.TestCase):
             ),
         ]:
             self.assertEqual(self._req(route, method, body)[0], 405)
-        self.assertFalse((self.root / "Tasks/new").exists())
+        self.assertFalse((self.root / ".gnf/Tasks/new").exists())
         task = json.loads(self._req("/api/tasks/demo")[1])
         self.assertEqual(task["status"], "waiting")
         aid = task["state"]["steps"]["analyze"]["output"]
@@ -284,9 +284,9 @@ class TestConsoleServer(unittest.TestCase):
         self.assertEqual(
             [d["path"] for d in docs],
             [
-                "Tasks/demo/Events/analyze.md",
-                "Tasks/demo/States/submitted/产物说明.md",
-                "Tasks/demo/States/planned/产物说明.md",
+                ".gnf/Tasks/demo/Events/analyze.md",
+                ".gnf/Tasks/demo/States/submitted/产物说明.md",
+                ".gnf/Tasks/demo/States/planned/产物说明.md",
             ],
         )
         self.assertEqual(docs[-1]["content"], "交接")

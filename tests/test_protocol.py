@@ -54,13 +54,57 @@ class TestProtocol(unittest.TestCase):
             with patch("sys.stdin.isatty", return_value=True), patch("sys.stdout.isatty", return_value=True):
                 run(["init", "--port", "0"])
             serve.assert_called_once_with(self.root, 0, open_browser=True)
-        self.assertFalse((self.root / ".gitignore").exists())
-        legacy = self.root / "old"
-        (legacy / "Workflow/Flows").mkdir(parents=True)
-        init_project(legacy)
-        self.assertTrue((legacy / "Workflow/Flows/standard.json").exists())
-        self.assertFalse((legacy / "Flow").exists())
-        self.assertEqual(self.call("start", "minimal", "--requirement", "A", cwd=legacy)["status"], "waiting")
+        self.assertEqual((self.root / ".gitignore").read_bytes(), b"/.gnf/\n/AGENTS.md\n")
+
+    def test_init_keeps_project_files_and_gitignore(self):
+        self.assertEqual({item.name for item in self.root.iterdir()}, {".gnf", ".gitignore", "AGENTS.md"})
+        self.assertFalse(list((self.root / ".gnf/Flow/Skills").iterdir()))
+        ignore = self.root / ".gitignore"
+        ignore.write_bytes(b"# local\r\n.env")
+        for directory in ("Flow", "Tasks", ".agents"):
+            (self.root / directory).mkdir()
+        init_project(self.root)
+        init_project(self.root)
+        self.assertEqual(ignore.read_bytes(), b"# local\r\n.env\r\n/.gnf/\r\n")
+        for directory in ("Flow", "Tasks", ".agents"):
+            self.assertFalse(list((self.root / directory).iterdir()))
+
+    def test_root_guides_preserve_existing_instructions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            agents = root / "AGENTS.md"
+            claude = root / "CLAUDE.md"
+            claude.write_bytes(b"local")
+            agents.write_bytes(b"# Local\r\nKeep this")
+            init_project(root)
+            first = agents.read_bytes()
+            self.assertTrue(first.startswith(b"# Local\r\nKeep this\r\n\r\n"))
+            self.assertIn(b".gnf/Tasks/", first)
+            self.assertIn(b"gnf flow list", first)
+            self.assertEqual((root / ".gitignore").read_bytes(), b"/.gnf/\n")
+            agents.write_bytes(first + b"More notes")
+            init_project(root)
+            self.assertEqual(agents.read_bytes(), first + b"More notes")
+            self.assertEqual(claude.read_bytes(), b"local")
+
+    def test_init_skips_linked_guide(self):
+        guide = self.root / "AGENTS.md"
+        guide.unlink()
+        target = self.root / "notes"
+        target.write_bytes(b"local")
+        guide.symlink_to(target)
+        init_project(self.root)
+        self.assertEqual(target.read_bytes(), b"local")
+
+    def test_init_rejects_linked_gitignore(self):
+        ignore = self.root / ".gitignore"
+        ignore.unlink()
+        target = self.root / "notes"
+        target.write_bytes(b"local")
+        ignore.symlink_to(target)
+        with self.assertRaises(ValueError):
+            init_project(self.root)
+        self.assertEqual(target.read_bytes(), b"local")
 
     def test_skill_generation_preserves_user_files(self):
         standard = skill_path(self.root, "standard")
@@ -91,12 +135,12 @@ class TestProtocol(unittest.TestCase):
             run(["start", "standard", "--id", "one", "--requirement", "目标"])
         task = json.loads(out.getvalue())
         event = task["ready"][0]
-        self.assertEqual(event["skill_files"], ["Flow/Skills/guide/SKILL.md"])
+        self.assertEqual(event["skill_files"], [".gnf/Flow/Skills/guide/SKILL.md"])
         self.assertEqual(event["role"]["effort"], "high")
-        self.assertEqual(event["inputs"], ["Tasks/one/States/submitted/产物说明.md"])
-        self.assertIn("Tasks/one/task.md", (self.root / event["inputs"][0]).read_text())
-        self.assertEqual(event["read_first"][0], "Tasks/one/Events/analyze.md")
-        self.assertEqual(event["output"], "Tasks/one/States/planned/产物说明.md")
+        self.assertEqual(event["inputs"], [".gnf/Tasks/one/States/submitted/产物说明.md"])
+        self.assertIn(".gnf/Tasks/one/task.md", (self.root / event["inputs"][0]).read_text())
+        self.assertEqual(event["read_first"][0], ".gnf/Tasks/one/Events/analyze.md")
+        self.assertEqual(event["output"], ".gnf/Tasks/one/States/planned/产物说明.md")
         self.assertIn(event["output"], (self.root / event["event_file"]).read_text())
         self.assertEqual(event["status"], "ready")
         self.call("complete", "one", "--event", "execute", "--file", "-", stdin="skip", ok=False)
@@ -116,7 +160,7 @@ class TestProtocol(unittest.TestCase):
         (self.root / "revision.md").write_text("# 新方案")
         waiting = self.call("complete", "one", "--event", "analyze", "--file", "revision.md", "--round", "2")
         self.assertEqual(doc.read_text(), "# 新方案")
-        history = list((self.root / "Tasks/one/Logs/Handoffs").glob("*.md"))
+        history = list((self.root / ".gnf/Tasks/one/Logs/Handoffs").glob("*.md"))
         self.assertEqual(len(history), 1)
         self.assertIn("report.csv", history[0].read_text())
         self.assertEqual((self.root / waiting["ready"][0]["inputs"][0]).read_text(), "# 新方案")
@@ -131,50 +175,15 @@ class TestProtocol(unittest.TestCase):
         logs = self.call("flow", "events", "one")
         self.assertEqual([e["seq"] for e in logs], list(range(1, len(logs) + 1)))
         self.assertIn("human-rejected", [e["type"] for e in logs])
-        (self.root / "Tasks/one/Runtime/state.json").unlink()
+        (self.root / ".gnf/Tasks/one/Runtime/state.json").unlink()
         self.assertEqual(self.call("status", "one", cwd=target.parent), status)
-
-    def test_sync_upgrades_numbered_handoffs_without_advancing_the_task(self):
-        base = self.root / "Tasks/legacy"
-        (base / "Runtime").mkdir(parents=True)
-        (base / "States/planned").mkdir(parents=True)
-        (base / "task.json").write_text(json.dumps({"id": "legacy", "workflow": "standard"}))
-        (base / "task.md").write_text("目标")
-        (base / "States/planned/1.md").write_text("请查看 docs/design.md")
-        flow = load_resource(self.root, "flows", "standard")
-        roles = {rid: load_resource(self.root, "roles", rid) for rid in ("analyst", "worker")}
-        (base / "Runtime/definition.json").write_text(json.dumps({"flow": flow, "roles": roles}))
-        journal = Journal(base)
-        journal.state.update(
-            status="waiting",
-            reached={"submitted": "start", "planned": "ready"},
-            handoffs={"submitted": "task.md", "planned": "States/planned/1.md"},
-            steps={
-                "analyze": {"status": "succeeded", "round": 1, "output": "a1"},
-                "confirm": {"status": "waiting", "round": 1},
-                "execute": {"status": "pending", "round": 1},
-            },
-            artifacts={"a1": {"id": "a1", "event": "analyze", "path": "States/planned/1.md"}},
-        )
-        journal.record("role-completed")
-        self.call("flow", "sync")
-        first = self.call("resume", "legacy")
-        self.assertEqual(first["status"], "waiting")
-        self.assertEqual(first["ready"][0]["inputs"], ["Tasks/legacy/States/planned/产物说明.md"])
-        self.assertEqual((base / "States/planned/产物说明.md").read_text(), "请查看 docs/design.md")
-        self.assertEqual((base / "Logs/Handoffs/States/planned/1.md").read_text(), "请查看 docs/design.md")
-        self.assertFalse((base / "States/planned/1.md").exists())
-        (base / "Runtime/state.json").unlink()
-        self.call("flow", "sync")
-        self.assertEqual(self.call("resume", "legacy"), first)
-        self.assertEqual(self.call("approve", "legacy", "--event", "confirm")["ready"][0]["event"], "execute")
 
     def test_event_markdown_and_source_handoff_required(self):
         flow = load_resource(self.root, "flows", "standard")
         flow["state_descriptions"] = {"planned": "可供确认的设计"}
         save_resource(self.root, "flows", "standard", flow)
         task = self.call("start", "standard", "--name", "测试", "--requirement", "测试")
-        base = self.root / "Tasks/测试"
+        base = self.root / ".gnf/Tasks/测试"
         self.assertFalse((base / "Artifacts").exists())
         for sid in flow["states"]:
             self.assertEqual({p.name for p in (base / "States" / sid).iterdir()}, {"状态说明.md", "产物说明.md"})
@@ -196,7 +205,7 @@ class TestProtocol(unittest.TestCase):
 
     def test_task_folder_is_a_portable_entry_point(self):
         name = "整理文档 #1 ? 10% 'A'"
-        folder = f"Tasks/{name}"
+        folder = f".gnf/Tasks/{name}"
         save_task(self.root, {"name": name, "workflow": "standard", "requirement": "整理文档"})
         guide = self.root / folder / "AGENTS.md"
         self.assertIn("gnf resume", guide.read_text())
@@ -219,7 +228,7 @@ class TestProtocol(unittest.TestCase):
     def test_resume_uses_durable_checkpoint_and_unsubmitted_work(self):
         item = self.call("start", "standard", "--id", "demo", "--requirement", "需求")
         event = item["ready"][0]
-        base = self.root / "Tasks/demo"
+        base = self.root / ".gnf/Tasks/demo"
         cache = base / "Runtime/state.json"
         log = base / "Logs/events.jsonl"
         self.call("progress", "demo", "--event", "execute", "--round", "1", "--note", "跳步", ok=False)
@@ -240,7 +249,7 @@ class TestProtocol(unittest.TestCase):
         self.assertEqual(log.read_bytes(), before)
         current = resume["ready"][0]
         self.assertEqual(current["status"], "in_progress")
-        self.assertEqual(resume["workflow_skill"], ".agents/skills/gnf-standard/SKILL.md")
+        self.assertEqual(resume["workflow_skill"], ".gnf/skills/gnf-standard/SKILL.md")
         self.assertEqual(current["progress"], "已完成设计，下一步检查索引")
         self.assertTrue(current["updated"])
         self.assertTrue(current["draft"])
@@ -271,7 +280,7 @@ class TestProtocol(unittest.TestCase):
         (self.root / event["output"]).unlink()
         resumed = self.call("resume", "docs")
         self.assertEqual(resumed["ready"][0]["missing_files"], [event["output"]])
-        (self.root / "Tasks/docs/Runtime/definition.json").unlink()
+        (self.root / ".gnf/Tasks/docs/Runtime/definition.json").unlink()
         self.assertIn("原工作流快照", self.call("resume", "docs", ok=False))
 
     def test_parallel_join_separate_tasks_and_flow_snapshot(self):

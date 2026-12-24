@@ -9,7 +9,7 @@ export function taskForm(ctx, workflow) {
   modal(
     "新建任务",
     `<label>任务名称<input name="name" required autofocus placeholder="例如，博客文章搜索">
-      <small>名称将用作 Tasks 下的目录名，支持中文和空格，不能重名。</small></label>
+      <small>名称将用作 .gnf/Tasks 下的目录名，支持中文和空格，不能重名。</small></label>
     <label>工作流<select name="workflow" required>${options(
       flows.map((f) => [f.id, f.name + " · " + f.id]),
       workflow,
@@ -43,7 +43,7 @@ function overview(task) {
     <h3>任务说明</h3><p>${esc(data.requirement)}</p>
     ${
       task.status === "draft" || ready.length
-        ? `<h3>在 Agent 会话中说</h3><pre>请${task.status === "draft" ? "执行" : "继续"} Tasks 下的「${esc(task.id)}」任务。</pre>
+        ? `<h3>在 Agent 会话中说</h3><pre>请读取「.gnf/Tasks/${esc(task.id)}/AGENTS.md」，${task.status === "draft" ? "执行" : "继续"}该任务。</pre>
       <small>任务目录中的 AGENTS.md 提供工作流和接续指引。</small>`
         : ""
     }`;
@@ -122,7 +122,7 @@ export async function tasks(ctx, item) {
     const events = task.events.filter((e) => !selected || e[selected.type] === selected.id);
     ctx.workspace.innerHTML = `<header class="bar">
         <h1>${esc(name)}</h1>${taskBadge(task)}
-        <small class="task-id" title="Tasks/${esc(task.id)}">Tasks/${esc(task.id)}</small>
+        <small class="task-id" title=".gnf/Tasks/${esc(task.id)}">.gnf/Tasks/${esc(task.id)}</small>
         <small class="completion">已完成 ${done} / ${Object.keys(flow?.events || state.steps).length} 个事件</small>
         ${tool("delete-task", "trash", "删除任务")}
       </header>
@@ -147,7 +147,7 @@ export async function tasks(ctx, item) {
       const { id, revision } = task;
       if (
         !confirm(
-          `确定删除 Tasks/${id}？整个任务目录及其中的说明和进度记录都会删除，无法撤销。请先确认没有 Agent 正在写入。`,
+          `确定删除 .gnf/Tasks/${id}？整个任务目录及其中的说明和进度记录都会删除，无法撤销。请先确认没有 Agent 正在写入。`,
         )
       )
         return;

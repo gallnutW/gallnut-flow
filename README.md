@@ -14,8 +14,9 @@ uv tool install --reinstall .
 
 - 只生成文件用 `gnf init --no-console`。非交互环境默认只生成文件，可以用 `--console` 显式打开。
 - 之后用 `gnf console` 重新编辑，端口可以通过 `--port` 修改。
-- 项目中已有的同名配置会保留。已有 `Workflow/Flows/` 的旧项目沿用 `Workflow/` 目录。新版在新项目中使用 `Flow/`。
-- 新项目默认保留 `Tasks/` 供 Git 跟踪。旧项目如有 `/Tasks/` 忽略规则，可按需要调整。gnf 不会自动提交文件。
+- 项目中已有的同名配置会保留，工作流配置统一存放在 `.gnf/Flow/` 目录。
+- 初始化会在项目根目录的 `.gitignore` 中添加 `/.gnf/`，已有规则会保留。工作流、角色、技能和任务记录均保存在本机。Git 已跟踪的文件不受忽略规则影响。已有项目的旧目录不会自动迁移或删除。
+- 初始化会在根目录的 `AGENTS.md` 末尾追加一次带有 `<!-- GNF:START -->` 和 `<!-- GNF:END -->` 标记的简短指引，跳过符号链接。新建的入口文件会加入 Git 忽略规则。已有文件保留原来的跟踪方式，提交前请检查新增指引。
 
 ## 从控制台到 Agent
 
@@ -24,26 +25,30 @@ uv tool install --reinstall .
 3. **保存**　点击「保存」或按 Ctrl/⌘ + S。每个工作流都会生成一份独立的项目 Skill。
 4. **任务**　在「任务」页点击「新建」，填写名称和任务说明，选一个工作流。也可以从工作流页点击「新建任务」预选当前工作流。创建后任务处于「未开始」，可关闭控制台。多个任务可以共用同一工作流。
 
-例如，在项目根目录打开任意能读写文件并运行命令的 Agent CLI，告诉它
+在支持根目录指引的 Agent 中打开项目并开始新会话，可以直接说
 
-> 请执行 Tasks 下的「博客文章搜索」任务。
+> 请继续「博客文章搜索」任务。
 
-Agent 读取 `Tasks/博客文章搜索/AGENTS.md`，根据其中的指引读取需求、工作流 Skill 和已有进度。创建任务时即保存工作流和角色快照，首次执行时才标记入口状态已到达。中断后只需告诉新会话「继续 Tasks 下的博客文章搜索任务」。如果 CLI 没有主动查找子目录指引，可直接让它读取该目录的 `AGENTS.md`。
+如果 Agent 没有加载根目录指引，可以指定路径。
+
+> 请读取 `.gnf/Tasks/博客文章搜索/AGENTS.md`，执行该任务。
+
+Agent 读取 `.gnf/Tasks/博客文章搜索/AGENTS.md`，根据其中的指引读取需求、工作流 Skill 和已有进度。创建任务时即保存工作流和角色快照，首次执行时才标记入口状态已到达。中断后只需告诉新会话「继续 .gnf/Tasks 下的博客文章搜索任务」。生成的 Skill 在 `.gnf/skills/` 中，部分 Agent 不会自动发现它。任务指引和 `gnf resume` 都会给出读取路径。
 
 任务名就是目录名，支持中文、空格及常见标点。同一项目下不能重名，大小写和 Unicode 等价写法视为同名。请避免路径分隔符和首尾空格。控制台只能创建、删除和查看任务。点击流程图节点可查看进度、交接和产物，人工确认在会话中完成。删除会移除对应的整个任务目录，包含全部日志和产物，保留工作流及其他任务。
 
 ## 项目文件
 
 ```text
-Flow/
+.gnf/Flow/
 ├── standard.json                      工作流定义
 ├── minimal.json                       另一条工作流
 ├── Roles/analyst.json                 可复用的角色
 └── Skills/                            用户上传或导入的技能
-.agents/skills/
+.gnf/skills/
 ├── gnf-standard/SKILL.md              通用任务流入口
 └── gnf-minimal/SKILL.md               极简确认流入口
-Tasks/blog-search/
+.gnf/Tasks/blog-search/
 ├── AGENTS.md                          当前任务的 Agent 入口和接续指引
 ├── task.md                            任务需求，入口状态的产物说明指向这里
 ├── task.json                          任务 ID、名称和工作流引用
@@ -88,23 +93,23 @@ Tasks/blog-search/
 
 ## 中断后继续
 
-新会话从 `gnf resume "Tasks/任务名"` 开始，不记得名称时先用 `gnf flow list` 查找。返回的 `workflow_skill` 指向对应工作流的 Skill。该命令与 `gnf next` 一样只读取记录。即使此前意外中断，也无需先执行暂停命令。
+新会话从 `gnf resume ".gnf/Tasks/任务名"` 开始，不记得名称时先用 `gnf flow list` 查找。返回的 `workflow_skill` 指向对应工作流的 Skill。该命令与 `gnf next` 一样只读取记录。即使此前意外中断，也无需先执行暂停命令。
 
 - 对照 `completed` 和 `handoffs` 核对已完成的事件。优先接续 `ready` 中标为 `in_progress` 的事件。每个并行分支有各自的轮次、最后进度和阅读顺序。
 - 依次读取 `read_first`，核对 `progress` 提到的工作和项目实际文件。`draft` 为真表示本轮已写交接稿、尚未提交。先核实结果，避免重复执行。缺失文件或技能会列在 `missing_files` 和 `missing_skills` 中。
-- 处于 `waiting` 的人工事件仍需用户明确答复。完成的任务不会重新开启。未开始的任务在会话中用 `gnf flow start "Tasks/任务名"` 登记，旧版暂停记录在用户明确要求继续后可直接记录进度。
+- 处于 `waiting` 的人工事件仍需用户明确答复。完成的任务不会重新开启。未开始的任务在会话中用 `gnf flow start ".gnf/Tasks/任务名"` 登记，旧版暂停记录在用户明确要求继续后可直接记录进度。
 - 新会话只能恢复已经落盘的内容。Agent 在开始角色工作、取得关键进展或遇到阻塞时调用 `gnf progress`。控制台的“进行中”代表最近一次记录，无法判断原会话是否在线。进度快照缺失或 JSON 损坏时，gnf 从完整的日志条目重建记录。
 
-点击任务图中的状态，查看状态说明和产物说明。点击事件，查看事件说明、输入和输出。旧项目升级后执行一次 `gnf flow sync` 更新工作流 Skill 和任务指引，将旧版编号交接文件归档到 `Logs/Handoffs/States/`，并为当前轮次建立固定路径。旧版实际产物仍留在原处。
+点击任务图中的状态，查看状态说明和产物说明。点击事件，查看事件说明、输入和输出。直接修改工作流 JSON 后执行 `gnf flow sync` 更新工作流 Skill 和任务指引。
 
 ## 手动验证
 
-假设已在控制台创建任务 `blog-search`。命令接受任务名或 `Tasks/任务名`。如果明确要求 Agent 直接新建任务，也可以使用 `gnf start standard --name blog-search --requirement "为博客添加文章搜索"` 一次性创建任务并登记快照。
+假设已在控制台创建任务 `blog-search`。命令接受任务名或 `.gnf/Tasks/任务名`。如果明确要求 Agent 直接新建任务，也可以使用 `gnf start standard --name blog-search --requirement "为博客添加文章搜索"` 一次性创建任务并登记快照。
 
 ```bash
-gnf resume Tasks/blog-search
+gnf resume .gnf/Tasks/blog-search
 # 仅在返回 draft 且用户要求执行时记录入口
-gnf flow start Tasks/blog-search
+gnf flow start .gnf/Tasks/blog-search
 gnf progress blog-search --event analyze --round 1 --note "已梳理文章结构，下一步核对索引策略"
 # 换会话时读取断点
 gnf resume blog-search

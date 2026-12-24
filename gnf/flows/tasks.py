@@ -198,7 +198,7 @@ def save_task(root: Path, data: dict) -> str:
         except (OSError, ValueError, KeyError):
             continue
         if normalized(existing["name"]) == normalized(tid):
-            raise Conflict(f"「{tid}」已被 Tasks/{entry.name} 使用，请换一个名称")
+            raise Conflict(f"「{tid}」已被 .gnf/Tasks/{entry.name} 使用，请换一个名称")
     base.mkdir()
     try:
         for sub in ("Runtime", "Events", "Logs", "States"):
@@ -235,7 +235,7 @@ def delete_task(root: Path, key: str, revision: str | None) -> dict:
     if revision is not None and task_detail(root, key, brief=True)["revision"] != revision:
         raise Conflict("任务记录已变化，请核对最新状态后再删除")
     remove_dir(base)
-    return {"deleted": f"Tasks/{key}"}
+    return {"deleted": f".gnf/Tasks/{key}"}
 
 
 def task_detail(root: Path, key: str, brief: bool = False) -> dict:
@@ -332,70 +332,12 @@ def _definition(root: Path, base: Path, data: dict, state: dict) -> tuple[dict, 
     path = checked(base / "Runtime/definition.json")
     if state.get("documents") or (state["status"] != "draft" and state["handoffs"]):
         if not path.is_file():
-            raise ValueError(f"缺少原工作流快照 Tasks/{base.name}/Runtime/definition.json，请从项目历史恢复")
+            raise ValueError(f"缺少原工作流快照 .gnf/Tasks/{base.name}/Runtime/definition.json，请从项目历史恢复")
         saved = parse_json(read_text(path))
         if not isinstance(saved.get("roles"), dict) or not isinstance(saved.get("flow"), dict):
             raise ValueError("原工作流快照格式错误，请从项目历史恢复 Runtime/definition.json")
         return saved["flow"], saved["roles"]
     return _validate_task_flow(root, data["workflow"])
-
-
-def sync_task_documents(root: Path) -> None:
-    """Upgrade the numbered Markdown files from pre-0.8 tasks on explicit CLI sync."""
-    for key in task_names(root):
-        base = task_path(root, key)
-        journal = Journal(base)
-        state = journal.state
-        if state.get("documents") or (state["status"] != "draft" and not state["handoffs"]):
-            continue
-        data = load_task(base)
-        flow, roles = _definition(root, base, data, state)
-        if state["status"] == "draft":
-            write_text(base / "Runtime/definition.json", dump_json({"flow": flow, "roles": roles}))
-        documents.initialize(base, flow, roles)
-        # Keep old revisions outside States. Only move paths produced by the old
-        # journal, plus an unsubmitted draft for the currently active round.
-        previous = {}
-        for meta in state["artifacts"].values():
-            sid = flow["events"][meta["event"]]["to"]
-            path = Path(meta["path"])
-            if path.parent == Path("States") / ident(sid) and path.suffix == ".md" and path.stem.isdecimal():
-                previous[str(path)] = meta
-        for eid, step in state["steps"].items():
-            if step["status"] in ("ready", "in_progress"):
-                sid = flow["events"][eid]["to"]
-                draft = f"States/{ident(sid)}/{int(step['round'])}.md"
-                if checked(base / draft).is_file():
-                    previous[draft] = None
-        for old, meta in previous.items():
-            original = checked(base / old)
-            archive = checked(base / "Logs/Handoffs" / old)
-            if not original.is_file():
-                continue
-            if archive.exists() and read_text(archive) != read_text(original):
-                raise Conflict(f"已有不同的历史说明：{archive}")
-            write_text(archive, read_text(original))
-            if meta is not None and meta.get("expired"):
-                meta["path"] = str(archive.relative_to(base))
-                continue
-            target = documents.handoff(original.parent.name)
-            text = read_text(original)
-            for sid, link in state["handoffs"].items():
-                if link in previous:
-                    text = text.replace(f"Tasks/{key}/{link}", f"Tasks/{key}/{documents.handoff(sid)}")
-            if documents.present(base / target) and read_text(base / target) != text:
-                raise Conflict(f"请核对新旧产物说明：Tasks/{key}/{target}")
-            write_text(base / target, text)
-            if meta is not None:
-                meta.update(path=target, digest=digest(text.encode()))
-        state["handoffs"] = {sid: documents.handoff(sid) for sid in state["handoffs"]}
-        state["documents"] = True
-        journal.record("task-documents-upgraded", message="更新事件说明和状态交接路径")
-        for old in previous:
-            original = checked(base / old)
-            archive = checked(base / "Logs/Handoffs" / old)
-            if original.is_file() and archive.is_file() and original.read_bytes() == archive.read_bytes():
-                original.unlink()
 
 
 def _ready(root: Path, base: Path, flow: dict, roles: dict, state: dict) -> list[dict]:
@@ -471,9 +413,9 @@ def next_steps(root: Path, key: str) -> dict:
         "workflow": data["workflow"],
         "status": state["status"],
         "workflow_skill": str(skill.relative_to(root)) if skill.is_file() else None,
-        "task_file": f"Tasks/{key}/task.md",
+        "task_file": f".gnf/Tasks/{key}/task.md",
         "ready": ready,
-        "handoffs": {sid: f"Tasks/{key}/{path}" for sid, path in state["handoffs"].items()},
+        "handoffs": {sid: f".gnf/Tasks/{key}/{path}" for sid, path in state["handoffs"].items()},
         "error": state["error"],
     }
 
@@ -498,11 +440,11 @@ def _handoff(journal: Journal, edge: dict, content: str | None, comment: str) ->
     base, state = journal.base, journal.state
     path = checked(base / documents.handoff(edge["to"]))
     if edge["type"] == "human":
-        links = [f"- Tasks/{base.name}/{state['handoffs'][sid]}" for sid in as_list(edge["from"])]
+        links = [f"- .gnf/Tasks/{base.name}/{state['handoffs'][sid]}" for sid in as_list(edge["from"])]
         content = f"# {edge['name']} · 已通过\n\n{comment}\n\n## 已确认的交接文件\n\n" + "\n".join(links) + "\n"
     if content is None:
         if not path.is_file():
-            raise ValueError(f"请先写入 Tasks/{base.name}/{path.relative_to(base)} 或使用 --file 指定 Markdown")
+            raise ValueError(f"请先写入 .gnf/Tasks/{base.name}/{path.relative_to(base)} 或使用 --file 指定 Markdown")
         content = read_text(path)
     if not isinstance(content, str) or not content.strip():
         raise ValueError("交接 Markdown 不能为空")
@@ -572,7 +514,7 @@ def task_action(root: Path, key: str, body: dict) -> None:
         if op != "reject":
             for path in documents.reading_order(edge):
                 if not documents.present(base / path):
-                    raise Conflict(f"必读 Markdown 缺失或为空：Tasks/{key}/{path}")
+                    raise Conflict(f"必读 Markdown 缺失或为空：.gnf/Tasks/{key}/{path}")
         if op == "progress":
             if not comment or len(comment) > 4000:
                 raise ValueError("请用 1 到 4000 个字符描述工作进度与下一步")
