@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from tests.samples import ProjectTestCase, seed_project
 from gnf.cli import init_project, run
 from gnf.flows.entrypoint import ROOT_GUIDE, _OLD_ROOT_GUIDE, install_root_guide, skill_path
 from gnf.flows.skills import save_skill
@@ -18,12 +19,14 @@ from gnf.flows.store import Conflict, load_resource, save_resource
 from gnf.flows.tasks import Journal, save_task
 
 
-class TestProtocol(unittest.TestCase):
+class TestProtocol(ProjectTestCase):
     def setUp(self):
+        super().setUp()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         init_project(self.root)
+        seed_project(self.root)
 
     def call(self, *args, cwd=None, ok=True, stdin=""):
         env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]), PATH="")

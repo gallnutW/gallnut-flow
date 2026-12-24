@@ -6,7 +6,8 @@ import { tasks } from "./tasks.js";
 
 const pages = { tasks, flows: workflows, roles };
 const labels = { tasks: "任务", flows: "工作流", roles: "角色" };
-const selected = { flows: "standard" };
+const selected = {};
+const scopeOptions = '<option value="project">仅本项目</option><option value="global">全局共享</option>';
 const workspace = $("#workspace");
 let current,
   project,
@@ -23,7 +24,7 @@ function rail(tab, key) {
         (item) => `<button class="item" data-id="${esc(item.id)}"
       aria-current="${item.id === key}">
       ${icon(tab === "roles" ? "user" : tab, 19)}
-      <span><strong>${esc(item.name)}</strong><small>${esc(tab === "tasks" && item.id === item.name ? item.workflow : item.id)}</small></span>
+      <span><strong>${esc(item.name)}</strong><small>${tab === "tasks" ? "" : project.scopes[tab][item.id] === "global" ? "全局 · " : "项目 · "}${esc(tab === "tasks" && item.id === item.name ? item.workflow : item.id)}</small></span>
       ${item.error ? '<span class="danger">!</span>' : tab === "tasks" ? taskBadge(item) : ""}
     </button>`,
       )
@@ -41,9 +42,9 @@ function create(tab) {
   if (!canLeave()) return;
   modal(
     "新建" + labels[tab],
-    `<label>名称<input name="name" required autofocus></label>${idInput()}`,
+    `<label>名称<input name="name" required autofocus></label>${idInput()}<label>保存范围<select name="scope">${scopeOptions}</select></label>`,
     "创建",
-    async (data) => {
+    async ({ scope, ...data }) => {
       const payload =
         tab === "flows"
           ? {
@@ -55,7 +56,7 @@ function create(tab) {
               events: { confirm: { name: "人工确认", type: "human", from: "start", to: "done" } },
             }
           : { ...data, runner: "current", model: "", prompt: "" };
-      await api(`${tab}/${encodeURIComponent(data.id)}?revision=new`, "PUT", payload);
+      await api(`${tab}/${encodeURIComponent(data.id)}?scope=${scope}&revision=new`, "PUT", payload);
       await openPage(tab, data.id, true);
     },
   );
@@ -80,6 +81,7 @@ async function openPage(tab, key = selected[tab], force = false) {
     all("[data-tab]").forEach((button) => button.setAttribute("aria-current", button.dataset.tab === tab));
     rail(tab, key);
     workspace.replaceChildren();
+    const original = data.scopes[tab]?.[key];
     const ctx = (current = {
       tab,
       key,
@@ -95,10 +97,13 @@ async function openPage(tab, key = selected[tab], force = false) {
         $("#saved").textContent = "未保存";
       },
       async save(value) {
-        const revision = data.revisions[tab][key];
-        await api(`${tab}/${key}?revision=${revision}`, "PUT", value);
+        const scope = $("#scope").value;
+        const promote = original === "project" && scope === "global";
+        if (promote && !confirm("将此配置移到全局，供所有项目共享？当前项目将直接使用全局版本。")) return;
+        const revision = original === "global" && scope === "project" ? "new" : data.revisions[tab][key];
+        await api(`${tab}/${key}?scope=${scope}&revision=${revision}${promote ? "&promote=1" : ""}`, "PUT", value);
         if (!ctx.active()) return;
-        toast(tab === "flows" ? "已保存工作流和项目 Skill" : "已保存到项目文件");
+        toast(scope === "global" ? "已保存到全局，所有项目可用" : "已保存到当前项目");
         await ctx.reload();
       },
       updateTasks(list) {
@@ -123,14 +128,21 @@ async function openPage(tab, key = selected[tab], force = false) {
     workspace.innerHTML = `<header class="bar">
         <h1>${esc(item.name)}</h1><span id="saved">已保存</span>
         <div class="tools">
+          <select id="scope" aria-label="保存范围" title="保存范围">${scopeOptions}</select>
           <button id="source">${icon("code")}JSON</button>
           ${tool("delete", "trash", "删除" + labels[tab])}
           <button class="primary" id="save" disabled>${icon("save")}保存</button>
         </div></header><div id="editor"></div>`;
+    $("#scope").value = original;
+    $("#scope").onchange = () => {
+      ctx.change();
+      $("#saved").textContent = $("#scope").value === original ? "未保存" :
+        original === "global" ? "另存为项目副本" : "转为全局";
+    };
     $("#delete").onclick = async () => {
-      if (!confirm(`确定删除${labels[tab]}「${item.name}」及其配置文件？`)) return;
+      if (!confirm(`${original === "global" ? "删除将影响所有项目。" : ""}确定删除${labels[tab]}「${item.name}」及其配置文件？`)) return;
       try {
-        await api(`${tab}/${key}?revision=${data.revisions[tab][key]}`, "DELETE");
+        await api(`${tab}/${key}?scope=${original}&revision=${data.revisions[tab][key]}`, "DELETE");
         await ctx.reload();
       } catch (error) {
         report(error);

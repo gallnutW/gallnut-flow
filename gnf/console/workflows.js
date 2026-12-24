@@ -48,13 +48,18 @@ export function workflows(ctx, flow) {
     });
   }
 
+  const validateFlow = (value) => api(`flows/validate?scope=${$("#scope").value}`, "POST", value);
+  $("#scope").addEventListener("change", () => {
+    if (!source) validate();
+  });
+
   function validate() {
     clearTimeout(timer);
     const request = ++version;
     $("#validation").textContent = "校验中…";
     timer = setTimeout(async () => {
       try {
-        const result = await api("flows/validate", "POST", flow);
+        const result = await validateFlow(flow);
         if (!ctx.active() || source || request !== version) return;
         errors = result.errors;
         const status = $("#validation");
@@ -106,7 +111,7 @@ export function workflows(ctx, flow) {
         ${
           event.type === "role"
             ? `<label>执行角色<select data-prop="role">
-          ${options([["", "请选择角色"], ...roles.map((r) => [r.id, r.name])], event.role)}</select></label>`
+          ${options([["", "请选择角色"], ...roles.map((r) => [r.id, r.name + (ctx.project.scopes.roles[r.id] === "global" ? "（全局）" : "（项目）")])], event.role)}</select></label>`
             : ""
         }
         <label>事件说明<textarea rows="4" data-prop="prompt" placeholder="写明要做什么、要查阅哪些资料、应如何交接">${esc(event.prompt)}</textarea></label>
@@ -128,7 +133,7 @@ export function workflows(ctx, flow) {
           <button id="insert">${icon("plus")}插入后续步骤</button>
           ${id !== flow.initial && id !== flow.terminal ? '<button class="danger plain" id="remove">删除状态</button>' : ""}`
             : `${stateSelect("initial", "入口状态", flow.initial)}${stateSelect("terminal", "出口状态", flow.terminal)}
-          <small>${esc(ctx.project.flow_dir)}/${esc(flow.id)}.json</small>`
+          <small>${esc(ctx.project.scopes.flows[flow.id] === "global" ? ctx.project.global_flow_dir : ctx.project.flow_dir)}/${esc(flow.id)}.json</small>`
       }
       </div>`;
     if (selected)
@@ -303,7 +308,7 @@ export function workflows(ctx, flow) {
   }
 
   async function checked(value) {
-    const result = await api("flows/validate", "POST", value);
+    const result = await validateFlow(value);
     if (!result.valid) throw new Error(result.errors.map((error) => error.message).join("；"));
     return value;
   }

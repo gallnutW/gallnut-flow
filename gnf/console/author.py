@@ -12,8 +12,8 @@ from gnf.flows.agents import discover_agents
 from gnf.flows.runner import normalize_role
 from gnf.flows.graph import as_list, normalize_flow, validate_flow
 from gnf.flows.store import (
-    LIMIT, Conflict, encode_json, ident, list_ids, list_resources, load_resource, lock,
-    parse_json, resource_dir, resource_path, save_resource,
+    LIMIT, Conflict, encode_json, ident, list_resources, load_resource, lock,
+    parse_json, resource_lock, resource_path, save_resource,
 )
 
 # Keep the generation contract in sync with this process's event compiler.
@@ -142,16 +142,17 @@ def create_with_roles(root: Path, body: dict) -> dict:
     used = {e.get("role") for e in flow["events"].values()}
     if not roles.keys() <= used:
         raise ValueError("只能添加工作流引用的角色")
-    with lock(root):
+    scope = body.get("scope", "project")
+    with resource_lock(root, scope):
         for kind, key in [("flows", flow["id"]), *(("roles", key) for key in roles)]:
-            if resource_path(root, kind, key).exists():
+            if resource_path(root, kind, key, scope).exists():
                 raise Conflict(f"{key} 已存在，请刷新后再试")
         created = []
         try:
             for key, role in roles.items():
-                save_resource(root, "roles", key, role)
-                created.append(resource_path(root, "roles", key))
-            return save_resource(root, "flows", flow["id"], flow)
+                save_resource(root, "roles", key, role, scope)
+                created.append(resource_path(root, "roles", key, scope))
+            return save_resource(root, "flows", flow["id"], flow, scope)
         except Exception:
             for path in created:
                 path.unlink(missing_ok=True)
@@ -170,8 +171,9 @@ def author(root: Path, body: dict) -> dict:
     if not isinstance(history, list) or (draft is not None and not isinstance(draft, dict)):
         raise ValueError("对话或草稿格式错误")
     with lock(root, shared=True):
-        roles = {r["id"]: r["name"] for r in list_resources(root, "roles") if "error" not in r}
-        ids = list_ids(resource_dir(root, "flows"))
+        level = "global" if body.get("scope") == "global" else None
+        roles = {r["id"]: r["name"] for r in list_resources(root, "roles", level) if "error" not in r}
+        ids = [f["id"] for f in list_resources(root, "flows")]
         if target:
             original = load_resource(root, "flows", ident(target))
             draft = draft or original

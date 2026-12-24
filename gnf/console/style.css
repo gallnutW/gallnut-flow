@@ -157,6 +157,7 @@ input:read-only, select:disabled { color: var(--muted); background: var(--paper)
 textarea { resize: vertical; line-height: 1.65; }
 fieldset { min-width: 0; padding: 0; border: 0; }
 legend { padding: 0; margin-bottom: 8px; }
+.tools #scope { width: auto; padding: 7px 9px; }
 .checks { display: flex; gap: 8px 12px; flex-wrap: wrap; }
 .checks label, .skill-row label { display: flex; align-items: center; gap: 7px; cursor: pointer; overflow-wrap: anywhere; font-weight: 400; }
 input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--blue); margin: 0; flex-shrink: 0; }

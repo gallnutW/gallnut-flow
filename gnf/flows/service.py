@@ -25,7 +25,9 @@ from .store import (
     digest,
     list_resources,
     load_resource,
-    lock,
+    global_dir,
+    resource_lock,
+    resource_scope,
     resource_dir,
     resource_path,
     save_resource,
@@ -58,15 +60,21 @@ def request(root: Path, method: str, url: str, body: dict | None = None):
         refresh = query.get("refresh", ["0"])[0] in ("1", "true", "yes")
         return discover_agents(refresh=refresh)
 
-    with lock(root):
+    scope = query.get("scope", [None])[0]
+    if scope is not None and (parts[0] not in ("roles", "flows") or scope not in ("project", "global")):
+        raise ValueError("仅角色与工作流支持 project 或 global 范围")
+    target = scope or "project"
+    promote = query.get("promote") == ["1"]
+    with resource_lock(root, target if method in ("PUT", "DELETE") else "project"):
         if (
             method in ("PUT", "DELETE")
             and len(parts) == 2
             and parts[0] in ("roles", "flows")
             and "revision" in query
         ):
-            path = resource_path(root, *parts)
-            current = digest(load_resource(root, *parts)) if path.exists() else "new"
+            source = "project" if promote else target
+            path = resource_path(root, *parts, source)
+            current = digest(load_resource(root, *parts, source)) if path.exists() else "new"
             if current != query["revision"][0]:
                 raise Conflict("文件已在其他地方改动。请保留草稿后刷新项目再试。")
         if query.get("create") == ["1"] and len(parts) == 2 and parts[0] == "skills":
@@ -80,6 +88,11 @@ def request(root: Path, method: str, url: str, body: dict | None = None):
                 return {
                     "project": root.name,
                     "flow_dir": str(resource_dir(root, "flows").relative_to(root)),
+                    "global_flow_dir": str(global_dir()),
+                    "scopes": {
+                        kind: {item["id"]: resource_scope(root, kind, item["id"]) for item in items}
+                        for kind, items in (("flows", flows), ("roles", roles))
+                    },
                     "skill_dir": str(skills_dir(root).relative_to(root)),
                     "entries": {f["id"]: skill_name(f["id"]) for f in flows if "error" not in f},
                     "flows": flows,
@@ -112,25 +125,29 @@ def request(root: Path, method: str, url: str, body: dict | None = None):
             case "POST", ["flows", "sync"]:
                 return sync_skills(root, include_tasks=False)
             case "GET", ["flows"]:
-                return list_resources(root, "flows")
+                return list_resources(root, "flows", scope)
             case "GET", ["flows", key]:
-                return load_resource(root, "flows", key)
+                return load_resource(root, "flows", key, scope)
             case "PUT", ["flows", key]:
-                return save_resource(root, "flows", key, body or {})
+                return save_resource(root, "flows", key, body or {}, target, promote=promote)
             case "DELETE", ["flows", key]:
-                return delete_resource(root, "flows", key)
+                return delete_resource(root, "flows", key, target)
             case "POST", ["flows", "validate"]:
-                roles = {r["id"] for r in list_resources(root, "roles") if "error" not in r}
-                issues = validate_flow(body or {}, roles)
+                available = list_resources(root, "roles", "global" if scope == "global" else None)
+                issues = validate_flow(body or {}, {r["id"] for r in available if "error" not in r})
+                if scope == "global":
+                    for issue in issues:
+                        if issue["message"].startswith("找不到角色"):
+                            issue["message"] += "，请先将该角色保存为全局角色"
                 return {"valid": not issues, "errors": issues}
             case "GET", ["roles"]:
-                return list_resources(root, "roles")
+                return list_resources(root, "roles", scope)
             case "GET", ["roles", key]:
-                return load_resource(root, "roles", key)
+                return load_resource(root, "roles", key, scope)
             case "PUT", ["roles", key]:
-                return save_resource(root, "roles", key, body or {})
+                return save_resource(root, "roles", key, body or {}, target, promote=promote)
             case "DELETE", ["roles", key]:
-                return delete_resource(root, "roles", key)
+                return delete_resource(root, "roles", key, target)
             case "GET", ["tasks"]:
                 return list_tasks(root)
             case "GET", ["tasks", key]:

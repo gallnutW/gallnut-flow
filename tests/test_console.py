@@ -14,17 +14,20 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
 
+from tests.samples import ProjectTestCase, seed_project
 from gnf.cli import init_project
 from gnf.console import Handler
 from gnf.flows.store import Conflict
 from gnf.flows.tasks import save_task, task_action
 
 
-class TestConsoleServer(unittest.TestCase):
+class TestConsoleServer(ProjectTestCase):
     def setUp(self):
+        super().setUp()
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name).resolve()
         init_project(self.root)
+        seed_project(self.root)
         (self.root / ".env").write_text("API_KEY=nope\n", encoding="utf-8")
         (self.root / "README.md").write_text("# Test\n", encoding="utf-8")
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

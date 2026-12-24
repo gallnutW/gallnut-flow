@@ -8,3 +8,4 @@ __pycache__/
 /.worktrees/
 /.gnf/
 /AGENTS.md
+/tests/

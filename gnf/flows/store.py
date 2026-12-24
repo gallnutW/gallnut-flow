@@ -146,16 +146,36 @@ def flow_root(root: Path) -> Path:
     return checked(root / ".gnf/Flow")
 
 
-def resource_dir(root: Path, kind: str) -> Path:
+def global_dir() -> Path:
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    if not config.is_absolute():
+        config = Path.home() / ".config"
+    return checked(config / "gnf" / "Flow")
+
+
+@contextmanager
+def resource_lock(root: Path, scope: str):
+    with lock(root):
+        if scope == "global" and root != global_dir():
+            with lock(global_dir()):
+                yield
+        else:
+            yield
+
+
+def resource_dir(root: Path, kind: str, scope: str = "project") -> Path:
+    if scope not in ("project", "global"):
+        raise ConfigError("保存范围必须是 project 或 global")
+    base = global_dir() if scope == "global" else flow_root(root)
     if kind == "flows":
-        return flow_root(root)
+        return base
     if kind == "roles":
-        return checked(flow_root(root) / "Roles")
+        return checked(base / "Roles")
     raise ValueError(f"不支持的资源类型：{kind}")
 
 
-def resource_path(root: Path, kind: str, key: str) -> Path:
-    return unique(resource_dir(root, kind) / f"{ident(key)}.json")
+def resource_path(root: Path, kind: str, key: str, scope: str = "project") -> Path:
+    return unique(resource_dir(root, kind, scope) / f"{ident(key)}.json")
 
 
 def task_name(value: str) -> str:
@@ -206,8 +226,12 @@ def list_ids(base: Path, *, suffix: str = ".json") -> list[str]:
     return result
 
 
-def load_resource(root: Path, kind: str, key: str) -> dict:
-    path = resource_path(root, kind, key)
+def resource_scope(root: Path, kind: str, key: str) -> str:
+    return "project" if resource_path(root, kind, key).exists() else "global"
+
+
+def load_resource(root: Path, kind: str, key: str, scope: str | None = None) -> dict:
+    path = resource_path(root, kind, key, scope or resource_scope(root, kind, key))
     if not path.is_file():
         raise ValueError(f"找不到 {kind}/{key}")
     data = parse_json(read_text(path))
@@ -230,61 +254,76 @@ def _normalize_resource(kind: str, data: dict) -> dict:
     return normalize_flow(data)
 
 
-def list_resources(root: Path, kind: str) -> list[dict]:
+def list_resources(root: Path, kind: str, scope: str | None = None) -> list[dict]:
+    scopes = [scope] if scope is not None else ["global", "project"]
+    sources = {key: level for level in scopes for key in list_ids(resource_dir(root, kind, level))}
     items = []
-    for key in list_ids(resource_dir(root, kind)):
+    for key, level in sorted(sources.items()):
         try:
-            items.append(load_resource(root, kind, key))
+            items.append(load_resource(root, kind, key, level))
         except (ValueError, OSError) as exc:
             items.append({"id": key, "name": key, "error": str(exc)})
     return items
 
 
-def save_resource(root: Path, kind: str, key: str, data: dict) -> dict:
+def save_resource(root: Path, kind: str, key: str, data: dict, scope: str = "project", *, promote: bool = False) -> dict:
     key = ident(key)
+    path = resource_path(root, kind, key, scope)
+    source = resource_path(root, kind, key) if promote else None
+    if source is not None and (scope != "global" or not source.is_file() or path.exists()):
+        raise Conflict("项目配置已变化或全局 ID 已存在，无法转为全局配置")
     if not isinstance(data, dict):
         raise ConfigError("数据必须是对象")
     payload = _normalize_resource(kind, dict(data, id=key))
     if kind == "flows":
         from .graph import validate_flow
 
-        roles = {r["id"] for r in list_resources(root, "roles") if "error" not in r}
+        available = list_resources(root, "roles", "global" if scope == "global" else None)
+        roles = {r["id"] for r in available if "error" not in r}
         errors = validate_flow(payload, roles)
         if errors:
-            raise ConfigError("；".join(e["message"] for e in errors))
+            prefix = "全局工作流只能引用全局角色。" if scope == "global" else ""
+            raise ConfigError(prefix + "；".join(e["message"] for e in errors))
     text = dump_json(payload)
     parse_json(text)
-    path = resource_path(root, kind, key)
-    if kind == "flows":
-        from .entrypoint import publish
+    publish_skill = kind == "flows" and (promote or scope == "project" or resource_scope(root, kind, key) == "global")
+    previous = read_text(path) if publish_skill and path.is_file() else None
+    write_text(path, text)
+    try:
+        if publish_skill:
+            from .entrypoint import publish
 
-        previous = read_text(path) if path.is_file() else None
-        write_text(path, text)
-        try:
             publish(root, payload)
-        except (ValueError, OSError):
-            if previous is None:
-                path.unlink()
-            else:
-                write_text(path, previous)
-            raise
-    else:
-        write_text(path, text)
-    return load_resource(root, kind, key)
+        if source is not None:
+            source.unlink()
+    except (ValueError, OSError):
+        if previous is None:
+            path.unlink()
+        else:
+            write_text(path, previous)
+        if source is not None and publish_skill and source.is_file():
+            publish(root, load_resource(root, kind, key, "project"))
+        raise
+    return load_resource(root, kind, key, scope)
 
 
-def delete_resource(root: Path, kind: str, key: str) -> dict:
-    path = resource_path(root, kind, key)
+def delete_resource(root: Path, kind: str, key: str, scope: str = "project") -> dict:
+    path = resource_path(root, kind, key, scope)
     if not path.is_file():
         raise ValueError(f"找不到 {kind}/{key}")
+    visible = scope == resource_scope(root, kind, key)
+    fallback = scope == "project" and resource_path(root, kind, key, "global").is_file()
     refs = []
     if kind == "roles":
-        for flow in list_resources(root, "flows"):
+        flows = list_resources(root, "flows", "global") if scope == "global" else []
+        if visible and not fallback:
+            flows.extend(list_resources(root, "flows", "project"))
+        for flow in flows:
             for ev in (flow.get("events") or {}).values():
                 if ev.get("type") == "role" and ev.get("role") == key:
                     refs.append(f"flows/{flow['id']}")
                     break
-    elif kind == "flows":
+    elif kind == "flows" and visible and not fallback:
         for tid in task_names(root):
             tf = checked(root / ".gnf/Tasks" / tid / "task.json")
             if tf.is_file():
@@ -296,7 +335,11 @@ def delete_resource(root: Path, kind: str, key: str) -> dict:
                     continue
     if refs:
         raise Conflict("仍被以下项引用，无法删除：" + "、".join(sorted(set(refs))))
-    if kind == "flows":
+    if kind == "flows" and fallback:
+        from .entrypoint import publish
+
+        publish(root, load_resource(root, kind, key, "global"))
+    elif kind == "flows" and visible:
         from .entrypoint import managed_path
 
         entry = managed_path(root, key)

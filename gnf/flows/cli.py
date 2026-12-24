@@ -13,7 +13,7 @@ from gnf.project.context import project_root
 
 from .entrypoint import sync_skills
 from .service import request
-from .store import lock, parse_json, task_name
+from .store import ident, lock, parse_json, task_name
 from .tasks import next_steps, save_task, task_action
 
 
@@ -22,8 +22,13 @@ def main(argv: list[str]) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("list", help="列出所有任务")
-    sub.add_parser("flows", help="列出所有流程")
-    sub.add_parser("roles", help="列出所有角色")
+    for kind in ("flows", "roles"):
+        listing = sub.add_parser(kind, help="列出工作流或角色")
+        listing.add_argument("--scope", choices=("project", "global"), help="只查看指定范围")
+    save = sub.add_parser("save", help="从 JSON 文件保存角色或工作流")
+    save.add_argument("kind", choices=("roles", "flows"))
+    save.add_argument("file", type=Path)
+    save.add_argument("--global", dest="shared", action="store_true", help="保存为全局配置")
     sub.add_parser("skills", help="列出项目技能")
     sub.add_parser("agents", help="检索本机可用 Agent 与模型")
     sub.add_parser("show", help="查看任务详情").add_argument("id")
@@ -72,10 +77,14 @@ def main(argv: list[str]) -> int:
             result = sync_skills(root)
     elif cmd == "list":
         result = request(root, "GET", "/api/tasks")
-    elif cmd == "flows":
-        result = request(root, "GET", "/api/flows")
-    elif cmd == "roles":
-        result = request(root, "GET", "/api/roles")
+    elif cmd in ("flows", "roles"):
+        suffix = f"?scope={args.scope}" if args.scope else ""
+        result = request(root, "GET", f"/api/{cmd}{suffix}")
+    elif cmd == "save":
+        data = parse_json(args.file.read_text(encoding="utf-8"))
+        key = ident(data.get("id"))
+        scope = "global" if args.shared else "project"
+        result = request(root, "PUT", f"/api/{args.kind}/{key}?scope={scope}", data)
     elif cmd == "skills":
         result = request(root, "GET", "/api/skills")
     elif cmd == "agents":

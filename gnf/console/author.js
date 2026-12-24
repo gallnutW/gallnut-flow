@@ -14,12 +14,15 @@ export async function author(ctx) {
     <div id="conversation" role="log" aria-label="工作流对话"></div>
     <textarea id="request" rows="3" required autofocus aria-label="工作流需求"></textarea>
     <div class="row author-actions">
-      <div class="checks"><label><input id="spec" type="checkbox" checked>工作流生成 Skill<span></span></label></div>
+      <div class="checks"><label><input id="spec" type="checkbox" checked>工作流生成 Skill<span></span></label>
+        <label><input id="shared" type="checkbox">全局保存工作流和新增角色</label></div>
       <button type="submit" class="primary" disabled>发送</button>
     </div>`, null, null, true);
   dialog.classList.add("author");
   const find = (selector) => $(selector, form);
   const target = find("#target"), runner = find("#runner"), model = find("#model");
+  const shared = find("#shared");
+  const scope = () => shared.checked ? "global" : "project";
   const spec = find("#spec"), input = find("#request"), log = find("#conversation");
   const send = find('[type="submit"]'), error = find('[role="alert"]');
   let history = [], newRoles = [], draft = null, save, busy = false, agents = [];
@@ -29,6 +32,8 @@ export async function author(ctx) {
     newRoles = [];
     draft = save = null;
     log.replaceChildren();
+    shared.checked = ctx.project.scopes.flows[target.value] === "global";
+    shared.disabled = !!target.value;
     spec.checked = true;
     spec.disabled = !!target.value;
     find(".checks span").textContent = target.value ? "（修改必选）" : "";
@@ -53,6 +58,7 @@ export async function author(ctx) {
     model.disabled = busy;
     input.readOnly = busy;
     target.disabled = busy || history.length > 0;
+    shared.disabled = target.disabled || !!target.value;
     spec.disabled = busy || !!target.value;
     if (save) save.disabled = busy;
     error.textContent = "";
@@ -96,12 +102,12 @@ export async function author(ctx) {
       dialog.oncancel = (event) => event.preventDefault();
       const revision = target.value ? ctx.project.revisions.flows[target.value] : "new";
       try {
-        if (newRoles.length) await api("workflow-create", "POST", { flow, new_roles: newRoles });
-        else await api(`flows/${flow.id}?revision=${revision}`, "PUT", flow);
+        if (newRoles.length) await api("workflow-create", "POST", { scope: scope(), flow, new_roles: newRoles });
+        else await api(`flows/${flow.id}?scope=${scope()}&revision=${revision}`, "PUT", flow);
         if (!form.isConnected || !ctx.active()) return;
         dialog.close();
         await ctx.reload(flow.id);
-        toast("已保存工作流和项目 Skill");
+        toast(shared.checked ? "已保存到全局" : "已保存工作流和项目 Skill");
       } catch (e) {
         pending(false);
         error.textContent = e.message;
@@ -137,7 +143,7 @@ export async function author(ctx) {
     input.value = "";
     try {
       const result = await api("workflow-chat", "POST", {
-        target: target.value, agent: runner.value, model: model.value,
+        scope: scope(), target: target.value, agent: runner.value, model: model.value,
         skill: spec.checked, message, history: history.slice(-12), draft, new_roles: newRoles,
       });
       if (!form.isConnected || !dialog.open) return;

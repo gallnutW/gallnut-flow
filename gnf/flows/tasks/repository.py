@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 from .. import documents
-from ..entrypoint import render_task_guide
+from ..entrypoint import publish, render_task_guide
 from ..graph import validate_flow
 from ..store import (
     Conflict,
@@ -90,6 +90,7 @@ def save_task(root: Path, data: dict) -> str:
             continue
         if normalized(existing["name"]) == normalized(tid):
             raise Conflict(f"「{tid}」已被 .gnf/Tasks/{entry.name} 使用，请换一个名称")
+    publish(root, flow)
     base.mkdir()
     try:
         for sub in ("Runtime", "Events", "Logs", "States"):

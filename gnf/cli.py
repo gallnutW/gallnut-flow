@@ -7,86 +7,8 @@ from pathlib import Path
 
 from gnf.flows.entrypoint import install_root_guide, sync_skills
 from gnf.flows.skills import skills_dir
-from gnf.flows.store import checked, dump_json, lock, resource_path, write_text
+from gnf.flows.store import checked, lock, resource_dir
 from gnf.project.context import project_root
-
-DEFAULT_ROLES = {
-    "analyst": {
-        "id": "analyst",
-        "name": "分析员",
-        "runner": "current",
-        "model": "",
-        "prompt": "阅读任务说明，给出简洁清晰的执行步骤与风险点。",
-    },
-    "worker": {
-        "id": "worker",
-        "name": "执行者",
-        "runner": "current",
-        "model": "",
-        "prompt": "按已确认方案执行任务，返回改动摘要与结果。",
-    },
-}
-
-DEFAULT_FLOWS = {
-    "standard": {
-        "schema_version": 1,
-        "id": "standard",
-        "name": "通用任务流",
-        "initial": "submitted",
-        "terminal": "done",
-        "states": {
-            "submitted": "已提交",
-            "planned": "方案就绪",
-            "approved": "已确认",
-            "done": "已完成",
-        },
-        "events": {
-            "analyze": {
-                "name": "分析方案",
-                "from": "submitted",
-                "to": "planned",
-                "type": "role",
-                "role": "analyst",
-                "prompt": "梳理目标、范围与执行步骤。",
-            },
-            "confirm": {
-                "name": "人工确认",
-                "from": "planned",
-                "to": "approved",
-                "type": "human",
-                "prompt": "核对方案后通过或退回修改。",
-            },
-            "execute": {
-                "name": "执行实现",
-                "from": "approved",
-                "to": "done",
-                "type": "role",
-                "role": "worker",
-                "prompt": "按照已确认方案完成工作并汇报结果。",
-            },
-        },
-    },
-    "minimal": {
-        "schema_version": 1,
-        "id": "minimal",
-        "name": "极简确认流",
-        "initial": "open",
-        "terminal": "done",
-        "states": {
-            "open": "待处理",
-            "done": "已完成",
-        },
-        "events": {
-            "confirm": {
-                "name": "人工确认",
-                "from": "open",
-                "to": "done",
-                "type": "human",
-                "prompt": "确认任务已完成。",
-            },
-        },
-    },
-}
 
 
 def ignore_workspace(root: Path, names: list[str]) -> None:
@@ -119,13 +41,7 @@ def init_project(root: Path) -> int:
     with lock(root):
         checked(root / ".gnf")
         init_entrypoint(root)
-        for kind, entries in (("roles", DEFAULT_ROLES), ("flows", DEFAULT_FLOWS)):
-            for key, data in entries.items():
-                path = resource_path(root, kind, key)
-                if not path.exists():
-                    write_text(path, dump_json(data))
-                    created.append(path.relative_to(root))
-        for directory in (skills_dir(root), checked(root / ".gnf/Tasks")):
+        for directory in (resource_dir(root, "roles"), skills_dir(root), checked(root / ".gnf/Tasks")):
             if not directory.exists():
                 directory.mkdir(parents=True)
                 created.append(directory.relative_to(root))

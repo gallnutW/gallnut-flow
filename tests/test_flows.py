@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from tests.samples import ProjectTestCase, seed_project
 from gnf.cli import init_project
 from gnf.flows import agents as agents_mod
 from gnf.flows.graph import normalize_flow, ordered_events, validate_flow
@@ -74,7 +75,7 @@ else:
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
 
 
-class TestStoreAndGraph(unittest.TestCase):
+class TestStoreAndGraph(ProjectTestCase):
     def test_ident_and_json_safety(self):
         self.assertEqual(ident("my_flow-1"), "my_flow-1")
         for bad in ("", "../x", "中文", "constructor", "a/b", "a" * 81):
@@ -125,6 +126,7 @@ class TestStoreAndGraph(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             init_project(root)
+            seed_project(root)
             self.assertTrue((root / ".gnf/Flow/Skills").is_dir())
             with self.assertRaises(Conflict):
                 delete_resource(root, "roles", "analyst")
@@ -134,11 +136,12 @@ class TestStoreAndGraph(unittest.TestCase):
                 load_resource(root, "roles", "evil")
 
 
-class TestSkillsProjectAndAgents(unittest.TestCase):
+class TestSkillsProjectAndAgents(ProjectTestCase):
     def test_skills_crud_import_and_project_security(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             init_project(root)
+            seed_project(root)
             (root / ".env").write_text("SECRET_KEY=topsecret\n", encoding="utf-8")
             (root / "README.md").write_text("# Demo Repo\n", encoding="utf-8")
             ext_dir = root / ".claude/skills/lint-helper"
@@ -246,11 +249,12 @@ class TestSkillsProjectAndAgents(unittest.TestCase):
             normalize_role({"id":"a","effort":"--invalid"})
 
 
-class TestLifecycle(unittest.TestCase):
+class TestLifecycle(ProjectTestCase):
     def test_cli_entry_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             init_project(root)
+            seed_project(root)
             env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]))
             proc = subprocess.run(
                 [sys.executable, "-m", "gnf", "flow", "validate", str(root / ".gnf/Flow/standard.json")],
