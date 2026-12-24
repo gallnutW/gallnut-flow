@@ -55,15 +55,16 @@ def initialize(base: Path, flow: dict, roles: dict) -> None:
 
     for eid, edge in plan.items():
         role = roles.get(edge.get("role"), {})
-        who = role.get("name") or "人工确认"
+        who = f"由「{role.get('name') or edge.get('role')}」执行。" if role else "由用户确认。"
+        if role.get("prompt"):
+            who += "\n\n" + role["prompt"]
         prompt = edge.get("prompt") or edge["name"]
         inputs = "\n".join(f"- {prefix}{path}" for path in reading_order(edge)[1:])
         output = prefix + handoff(edge["to"])
-        text = f"""# {edge["name"]}
+        title = " / ".join([*edge.get("parent_path", []), edge["name"]])
+        text = f"""# {title}
 
-执行角色：{who}
-
-{role.get("prompt", "")}
+{who}
 
 ## 本次工作
 
@@ -77,15 +78,14 @@ def initialize(base: Path, flow: dict, roles: dict) -> None:
 
 ## 交接
 
-目标状态：{flow["states"][edge["to"]]}
-输出：{output}
+目标状态为「{flow["states"][edge["to"]]}」。交接文件为 `{output}`。
 
 """
         if edge["type"] == "human":
-            text += "等待用户明确决定。通过后由 gnf approve 将意见与上游产物说明路径写入目标状态。\n"
+            text += "展示待审内容，等待用户明确决定。通过后用 gnf approve 记录意见，退回时用 gnf reject 记录修改要求。\n"
         else:
             text += (
-                "完成后写入上述产物说明，概括结果，标明真实产物的位置、读取方法、验证情况和下一步。"
+                "在交接文件中写明结果、文件位置、使用方法、验证情况和下一步。"
                 "产物保留在项目原位。\n"
             )
         create(instruction(eid), text)

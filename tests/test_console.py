@@ -11,6 +11,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import quote
 
 from gnf.cli import init_project
@@ -61,6 +62,7 @@ class TestConsoleServer(unittest.TestCase):
             ("/app.js", "FlowCanvas.mount"),
             ("/ui.js", "export function modal"),
             ("/roles.js", "思考强度"),
+            ("/author.js", "工作流生成 Skill"),
             ("/tasks.js", "运行事件"),
             ("/workflows.js", "添加事件"),
             ("/style.css", ".fc-node"),
@@ -83,6 +85,148 @@ class TestConsoleServer(unittest.TestCase):
             "/api/roles/x", method="PUT", body={"id": "x"}, headers={"Origin": "http://evil.example"}
         )
         self.assertEqual(code, 403)
+
+    def test_workflow_chat_with_local_adapter(self):
+        agent = self.root / "draft-agent"
+        agent.write_text("""#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+assert Path.cwd() != Path(__file__).parent
+assert sys.argv[1:] == ["--model", "provider/model"]
+prompt = sys.stdin.read()
+data = json.loads(prompt.splitlines()[-1])
+assert "analyst" in data["roles"]
+assert "gnf-workflow-author" in prompt
+if data["draft"]:
+    assert data["history"]
+    flow = data["draft"]
+    flow["name"] = data["request"]
+else:
+    flow = {"id": "example", "name": "初稿", "initial": "a", "terminal": "b",
+            "states": {"a": "输入", "b": "完成"},
+            "events": {"check": {"type": "human", "from": "a", "to": "b"}}}
+print(json.dumps({"message": "ok", "flow": flow}))
+""", encoding="utf-8")
+        agent.chmod(0o755)
+        data = {"agent": agent.name, "model": "provider/model", "message": "生成"}
+        with patch.dict(os.environ, {"PATH": f"{self.root}:{os.environ['PATH']}",
+                                     "GNF_WORKFLOW_AGENTS": agent.name}):
+            with patch("gnf.console.author.discover_agents", return_value={"agents": []}):
+                code, raw = self._req("/api/workflow-agents")
+                self.assertIn(agent.name, [a["id"] for a in json.loads(raw)])
+            code, raw = self._req("/api/workflow-chat", "POST", data)
+            self.assertEqual(code, 200, raw)
+            draft = json.loads(raw)["flow"]
+            self.assertEqual(draft["schema_version"], 1)
+            self.assertFalse((self.root / ".gnf/Flow/example.json").exists())
+            data.update(draft=draft, message="验收", history=[{"role": "user", "message": "生成"}])
+            code, raw = self._req("/api/workflow-chat", "POST", data)
+            self.assertEqual(code, 200, raw)
+            flow = json.loads(raw)["flow"]
+            self.assertEqual(flow["name"], "验收")
+            url = "/api/flows/example?revision=new"
+            self.assertEqual(self._req(url, "PUT", flow)[0], 200)
+            self.assertTrue((self.root / ".gnf/skills/gnf-example/SKILL.md").is_file())
+            self.assertEqual(self._req(url, "PUT", flow)[0], 409)
+            self.assertEqual(self._req("/api/workflow-chat", "POST", data)[0], 400)
+
+    def test_console_keeps_matching_assets_and_skill_after_reinstall(self):
+        data = {"agent": "codex", "message": "规划并对齐"}
+        read_text = Path.read_text
+
+        def updated_files(path, *args, **kwargs):
+            if path.name == "SKILL.md":
+                return "incompatible replacement"
+            return read_text(path, *args, **kwargs)
+
+        with patch("gnf.console.HERE", self.root), patch(
+            "gnf.console.author.invoke", return_value='{"message":"ok","flow":null}'
+        ) as run, patch.object(Path, "read_text", updated_files):
+            code, raw = self._req("/author.js")
+            self.assertEqual(code, 200)
+            self.assertIn(b"workflow-create", raw)
+            self.assertEqual(self._req("/api/workflow-chat", "POST", data)[0], 200)
+            self.assertIn("gnf-workflow-author", run.call_args.args[-1])
+
+    def test_nested_authoring_and_role_publication(self):
+        role = {"id": "writer", "name": "撰稿人", "prompt": "写稿", "skills": ["forbidden"]}
+        writing = {"name": "写作", "type": "composite", "from": "a", "to": "c", "events": {
+            "write": {"type": "role", "role": "writer", "from": "a", "to": "b"},
+            "check": {"type": "human", "from": "b", "to": "c"},
+        }}
+        flow = {"id": "article", "initial": "a", "terminal": "d",
+                "states": {s: s for s in "abcd"}, "events": {
+                    "publish": {"type": "composite", "name": "交付", "from": "a", "to": "d",
+                                "events": {"plan_and_align": writing, "send": {
+                                    "type": "role", "role": "worker", "from": "c", "to": "d"}}}}}
+        data = {"agent": "codex", "message": "写稿交付"}
+        with patch("gnf.console.author.invoke") as run:
+            run.return_value = json.dumps({"flow": flow, "new_roles": [role]})
+            code, raw = self._req("/api/workflow-chat", "POST", data)
+            self.assertEqual(code, 200, raw)
+            result = json.loads(raw)
+            self.assertNotIn("skills", result["new_roles"][0])
+            events = result["flow"]["events"]
+            self.assertEqual(set(events), {"write", "check", "send"})
+            self.assertEqual(events["write"]["parent_path"], ["交付", "写作"])
+            run.return_value = json.dumps({"flow": result["flow"]})
+            data.update(draft=result["flow"], new_roles=result["new_roles"])
+            code, raw = self._req("/api/workflow-chat", "POST", data)
+            self.assertEqual(json.loads(raw)["new_roles"], result["new_roles"])
+            result["flow"] = json.loads(json.dumps(flow))
+            writing["to"] = "d"
+            run.return_value = json.dumps({"flow": flow})
+            self.assertEqual(self._req("/api/workflow-chat", "POST", data)[0], 400)
+
+        role_path = self.root / ".gnf/Flow/Roles/writer.json"
+        self.assertFalse(role_path.exists())
+        result["new_roles"] = [role]
+        url = "/api/workflow-create"
+        with patch("gnf.flows.entrypoint.publish", side_effect=ValueError("conflict")):
+            self.assertEqual(self._req(url, "POST", result)[0], 400)
+        self.assertFalse(role_path.exists())
+        self.assertFalse((self.root / ".gnf/Flow/article.json").exists())
+        self.assertEqual(self._req(url, "POST", result)[0], 200)
+        self.assertEqual(self._req(url, "POST", result)[0], 409)
+        self.assertNotIn("skills", json.loads(role_path.read_text()))
+        self.assertEqual(list((self.root / ".gnf/Flow/Skills").iterdir()), [])
+        save_task(self.root, {"name": "demo", "workflow": "article", "requirement": "测试"})
+        task_action(self.root, "demo", {"action": "start"})
+        self.assertIn("交付 / 写作 / write", (self.root / ".gnf/Tasks/demo/Events/write.md").read_text())
+        task_action(self.root, "demo", {"action": "complete", "event": "write", "markdown": "初稿"})
+        ready = json.loads(self._req("/api/tasks/demo")[1])["ready"]
+        self.assertEqual([e["event"] for e in ready], ["check"])
+
+    def test_workflow_chat_skill_and_target(self):
+        url = "/api/workflow-chat"
+        data = {"agent": "codex", "message": "简化", "skill": False}
+        with patch("gnf.console.author.invoke", return_value='{"message":"需要验收吗？","flow":null}') as run:
+            self.assertEqual(self._req(url, "POST", data)[0], 200)
+            self.assertNotIn("gnf-workflow-author", run.call_args.args[-1])
+            data["target"] = "standard"
+            self.assertEqual(self._req(url, "POST", data)[0], 200)
+            prompt = run.call_args.args[-1]
+            self.assertIn("gnf-workflow-author", prompt)
+            flow = json.loads(prompt.splitlines()[-1])["draft"]
+            self.assertEqual(flow["id"], "standard")
+            run.return_value = json.dumps(dict(flow, name="简化"))
+            code, raw = self._req(url, "POST", data)
+            self.assertEqual(code, 200, raw)
+            self.assertEqual(json.loads(raw)["flow"]["name"], "简化")
+            self.assertEqual(json.loads(self._req("/api/flows/standard")[1])["name"], flow["name"])
+            for invalid in (dict(flow, id="other"), dict(flow, events={}), '{"flow":'):
+                run.return_value = invalid if isinstance(invalid, str) else json.dumps(invalid)
+                self.assertEqual(self._req(url, "POST", data)[0], 400)
+
+    def test_workflow_chat_rejects_untrusted_commands(self):
+        url = "/api/workflow-chat"
+        data = {"message": "生成", "agent": "sh"}
+        with patch("gnf.console.author.subprocess.run") as run:
+            self.assertEqual(self._req(url, "POST", data)[0], 400)
+            data.update(agent="codex", model="--help")
+            self.assertEqual(self._req(url, "POST", data)[0], 400)
+            self.assertEqual(self._req(url, "POST", data, {"Origin": "https://other.example"})[0], 403)
+            run.assert_not_called()
 
     def test_file_edits_and_save_conflicts(self):
         path = self.root / ".gnf/Flow/Roles/analyst.json"

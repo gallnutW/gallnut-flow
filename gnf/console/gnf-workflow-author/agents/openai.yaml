@@ -1,0 +1,3 @@
+interface:
+  display_name: "Gallnut Flow 工作流设计"
+  short_description: "根据需求生成或调整可校验的工作流，安排角色交接、并行依赖与人工确认"

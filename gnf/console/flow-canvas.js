@@ -135,6 +135,7 @@
     for (const [id, event] of Object.entries(flow.events)) {
       const step = taskState?.steps?.[id];
       const role = roles.find((r) => r.id === event.role);
+      const title = [...(event.parent_path || []), event.name || id].join(" / ");
       const human = event.type === "human";
       const who = human
         ? "人工审批"
@@ -145,11 +146,11 @@
         "event",
         id,
         `<span class="tile">${icon(human ? "user" : "bot", 20)}</span>
-        <span class="caption"><strong>${esc(event.name || id)}</strong>
+        <span class="caption"><strong>${event.parent_path?.length ? "↳ " : ""}${esc(event.name || id)}</strong>
         <small>${esc(who)}${step ? " · " + esc(stepNames[step.status]) : ""}</small></span>
         ${edit ? icon("edit", 15) : step?.output ? icon("file", 16) : ""}`,
         event.type + " " + (step?.status || ""),
-        event.name || id,
+        title,
       );
       function connect(from, to) {
         if (!from || !to) return;

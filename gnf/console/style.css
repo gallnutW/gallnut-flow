@@ -273,3 +273,26 @@ pre { white-space: pre-wrap; }
 .io-paths code { font-size: 12px; overflow-wrap: anywhere; }
 .io-paths code + small { margin-top: 5px; }
 .path { display: block; margin: 4px 0; }
+
+#author { margin: 0 14px 14px; background: var(--tint); color: var(--blue); border-color: #c9defb; }
+.author .modal-body { max-height: 78dvh; gap: 14px; }
+.author-settings { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; }
+#conversation {
+  height: clamp(180px, 38dvh, 440px); overflow: auto; background: var(--paper);
+  padding: 16px; border-radius: 9px; overflow-wrap: anywhere;
+}
+#conversation > div { width: fit-content; max-width: 90%; padding: 10px 14px; border-radius: 10px; background: white; white-space: pre-wrap; }
+#conversation > div + div { margin-top: 12px; }
+#conversation .user { margin-left: auto; background: var(--tint); }
+#conversation .proposal { width: 100%; max-width: none; border: 1px solid var(--line); white-space: normal; }
+.proposal strong { display: flex; align-items: center; gap: 7px; }
+.proposal ul { padding-left: 20px; }
+.proposal summary { cursor: pointer; color: var(--blue); }
+.proposal pre { margin-top: 10px; font-size: 12px; }
+.author-actions, .proposal .row { flex-wrap: wrap; }
+@media (max-width: 880px) {
+  #author { margin: 0 4px; padding-inline: 7px; }
+  .author-settings { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .author-settings label:first-child { grid-column: 1/-1; }
+  .author .modal-body { padding: 12px; gap: 10px; }
+}

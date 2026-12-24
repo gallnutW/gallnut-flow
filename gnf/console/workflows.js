@@ -95,7 +95,8 @@ export function workflows(ctx, flow) {
       <label>标识 ID<input value="${esc(id ?? flow.id)}" readonly></label>
       ${
         event
-          ? `<label>事件类型<select data-prop="type">${options(
+          ? `${event.parent_path?.length ? `<small>所属事件 · ${esc(event.parent_path.join(" / "))}</small>` : ""}
+        <label>事件类型<select data-prop="type">${options(
               [
                 ["role", "角色执行"],
                 ["human", "人工确认"],
@@ -191,6 +192,14 @@ export function workflows(ctx, flow) {
 
   function insert(from) {
     const to = addState();
+    const events = Object.values(flow.events);
+    const parents = events.find((e) => e.to === from)?.parent_path || [];
+    const next = events.filter((e) => array(e.from).includes(from));
+    const shared = [];
+    for (const name of parents) {
+      if (!next.length || !next.every((e) => e.parent_path?.[shared.length] === name)) break;
+      shared.push(name);
+    }
     for (const event of Object.values(flow.events)) {
       setSources(
         event,
@@ -199,6 +208,7 @@ export function workflows(ctx, flow) {
     }
     if (flow.terminal === from) flow.terminal = to;
     addEvent(from, to);
+    if (shared.length) flow.events[selected.id].parent_path = shared;
     changed(true);
   }
 

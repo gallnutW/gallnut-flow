@@ -38,6 +38,13 @@ def _normalize_coords(raw, allowed: set[str]) -> dict[str, dict[str, int]]:
     return cleaned
 
 
+def parent_path(event: dict) -> list[str]:
+    path = event.get("parent_path", [])
+    if not isinstance(path, list) or any(not isinstance(n, str) or not n.strip() for n in path):
+        raise ConfigError("parent_path 必须是非空父事件名称组成的数组")
+    return path
+
+
 def normalize_flow(raw: dict) -> dict:
     if not isinstance(raw, dict):
         raise ConfigError("流程定义必须是对象")
@@ -62,6 +69,7 @@ def normalize_flow(raw: dict) -> dict:
         ek = ident(eid)
         if not isinstance(ev, dict):
             raise ConfigError(f"事件 {ek} 必须是对象")
+        parent_path(ev)
         etype = ev.get("type")
         if etype not in EVENT_TYPES:
             raise ConfigError(f"事件 {ek} 的类型只支持 role 或 human")
@@ -135,6 +143,7 @@ def validate_flow(flow: dict, known_roles: set[str] | None = None) -> list[dict]
             if not isinstance(ev, dict):
                 err("事件定义必须为对象", event=eid)
                 continue
+            parent_path(ev)
             etype = ev.get("type")
             if etype not in EVENT_TYPES:
                 err("事件类型仅支持 role 或 human", event=eid)
@@ -156,6 +165,19 @@ def validate_flow(flow: dict, known_roles: set[str] | None = None) -> list[dict]
                 continue
             producer[target] = eid
             parents[eid] = sources
+        groups = {}
+        for eid in parents:
+            path = parent_path(events[eid])
+            for depth in range(1, len(path) + 1):
+                groups.setdefault(tuple(path[:depth]), set()).add(eid)
+        for path, members in groups.items():
+            produced = {events[eid]["to"] for eid in members}
+            internal = produced & {s for eid in members for s in parents[eid]}
+            if len(produced - internal) != 1:
+                err(f"组合事件 {' / '.join(path)} 需要唯一出口")
+            for eid, sources in parents.items():
+                if eid not in members and internal.intersection(sources):
+                    err(f"不能从组合事件 {' / '.join(path)} 的中间状态接出", event=eid)
         for sid in states:
             if sid != initial and sid not in producer:
                 err(f"状态 {sid} 没有入口事件", state=sid)

@@ -10,14 +10,20 @@ from urllib.parse import urlsplit
 from gnf.flows.service import request
 from gnf.flows.store import LIMIT, Conflict
 
+from .author import author, available_agents, create_with_roles
+
 HERE = Path(__file__).resolve().parent
-STATIC = {
+STATIC_FILES = {
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
     "/flow-canvas.js": ("flow-canvas.js", "text/javascript"),
-    **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("app", "ui", "workflows", "roles", "tasks")},
+    **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("app", "ui", "workflows", "author", "roles", "tasks")},
     "/sc.woff2": ("sc.woff2", "font/woff2"),
 }
+
+
+# A tool reinstall can replace files while this process still runs the old API.
+STATIC = {route: ((HERE / name).read_bytes(), mime) for route, (name, mime) in STATIC_FILES.items()}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -52,11 +58,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "仅允许本机同源访问"})
         req_path = urlsplit(self.path).path
         if self.command == "GET" and req_path in STATIC:
-            name, mime = STATIC[req_path]
-            path = HERE / name
-            if not path.is_file():
-                return self.reply(404, {"error": "静态资源不存在"})
-            return self.reply(200, path.read_bytes(), mime)
+            content, mime = STATIC[req_path]
+            return self.reply(200, content, mime)
         if (
             self.headers.get("Origin", origin) != origin
             or self.headers.get("Sec-Fetch-Site", "none") not in ("none", "same-origin")
@@ -80,6 +83,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("请求体必须是 JSON 对象")
             elif self.command == "DELETE" and self.headers.get("Origin", origin) != origin:
                 return self.reply(403, {"error": "拒绝跨源删除"})
+            if req_path == "/api/workflow-agents" and self.command == "GET":
+                return self.reply(200, available_agents())
+            if req_path == "/api/workflow-create" and self.command == "POST":
+                return self.reply(200, create_with_roles(self.server.root, body))
+            if req_path == "/api/workflow-chat" and self.command == "POST":
+                return self.reply(200, author(self.server.root, body))
             if self.path.startswith("/api/"):
                 result = request(self.server.root, self.command, self.path, body)
                 if result is not None:

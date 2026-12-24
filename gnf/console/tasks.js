@@ -58,6 +58,12 @@ function nodeInfo(task, selected) {
   const step = state.steps[eid];
   const entry = ready.find((item) => item.event === eid);
   const role = roles.find((r) => r.id === event?.role);
+  const parents = (event?.parent_path || []).map((name, depth, path) => {
+    const children = Object.keys(flow.events).filter((key) =>
+      path.slice(0, depth + 1).every((part, i) => flow.events[key].parent_path?.[i] === part));
+    const done = children.filter((key) => state.steps[key]?.status === "succeeded").length;
+    return `<p>${esc(name)} · 已完成 ${done} / ${children.length} 个子事件</p>`;
+  }).join("");
   const title = isEvent ? event.name : flow.states[id];
   const info = isEvent
     ? `${step ? badge(step.status) : ""} · ${esc(role?.name || event.role || "人工确认")}${step ? ` · 第 ${step.round} 轮` : ""}`
@@ -65,7 +71,7 @@ function nodeInfo(task, selected) {
       ? `已到达 · ${time(state.reached[id])}`
       : "尚未到达";
   return `<div class="row"><h2>${esc(title)}</h2>${tool("task-back", "back", "返回任务详情")}</div>
-    <small>${info}</small>
+    <small>${info}</small>${parents}
     ${!isEvent && event ? `<p>来源事件 · ${esc(event.name)}</p>` : ""}
     ${step?.error ? `<p class="danger">${esc(step.error)}</p>` : ""}
     ${step?.feedback ? `<h3>修改意见</h3><p>${esc(step.feedback)}</p>` : ""}
