@@ -128,7 +128,7 @@ export function roles(ctx, role) {
       </label>${s.missing ? "" : `<button class="plain" data-skill="${esc(s.id)}">查看</button>`}</div>`,
         )
         .join("") ||
-      `<p class="blank">${icon("skill", 26)}还没有 Skills<br>上传文件或导入项目中的技能，勾选后挂载到角色。</p>`;
+      `<p class="blank">${icon("skill", 26)}还没有可挂载的技能，可上传文件或从项目导入。</p>`;
     for (const input of all("#skills input"))
       input.onchange = () => {
         role.skills = all("#skills input:checked").map((el) => el.value);
@@ -230,17 +230,17 @@ export function roles(ctx, role) {
       <div class="row"><h2>执行偏好</h2>
         <button class="plain" id="probe">${icon("refresh", 15)}重新检测</button></div>
       <small>由当前会话执行角色职责。以下偏好随任务交给 Agent，gnf 不会启动其他 CLI。</small><div id="agent-fields"></div><small id="agent-status"></small>
-      </div>
-      <aside class="skills-panel">
+      <section class="skills-panel">
         <h2>Skills</h2><small>${esc(ctx.project.skill_dir)}/</small>
+        <div id="skills"></div>
+        <details class="skill-actions"><summary>${icon("plus", 16)}添加 Skill</summary>
         <div class="actions">
           <button id="upload">${icon("upload", 15)}上传文件</button><button id="folder">上传文件夹</button>
           <button class="plain" id="import">从项目导入</button>
-        </div>
+        </div></details>
         <input type="file" hidden id="single" accept=".md,.txt,.json,.yaml,.yml">
         <input type="file" hidden id="directory" webkitdirectory multiple>
-        <div id="skills"></div>
-      </aside>`;
+      </section></div>`;
     $("#name").oninput = (e) => {
       role.name = e.target.value;
       $("h1").textContent = role.name;

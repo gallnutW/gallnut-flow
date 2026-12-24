@@ -1,3 +1,4 @@
+import { group, inspector as createInspector } from "./inspector.js";
 import { $, all, api, array, esc, icon, options, parseSource, report, tool } from "./ui.js";
 
 function nextId(map, prefix) {
@@ -19,6 +20,7 @@ export function workflows(ctx, flow) {
     timer,
     version = 0,
     source = false;
+  const side = createInspector(ctx);
   const editor = $("#editor");
   const states = () => Object.entries(flow.states);
   const stateSelect = (key, label, value) => `<label>${label}<select data-prop="${key}">
@@ -63,7 +65,7 @@ export function workflows(ctx, flow) {
         if (!ctx.active() || source || request !== version) return;
         errors = result.errors;
         const status = $("#validation");
-        status.className = errors.length ? "problem" : "valid";
+        status.className = errors.length ? "plain problem" : "plain valid";
         status.textContent = errors.length ? errors[0].message : "校验通过";
         status.title = errors.map((e) => e.message).join("\n");
         all(".fc-node").forEach((el) =>
@@ -93,15 +95,16 @@ export function workflows(ctx, flow) {
     const name = event ? event.name : selected ? flow.states[id] : flow.name;
     const title = event ? "事件属性" : selected ? "状态属性" : "工作流属性";
     const sources = array(event?.from);
-    panel.innerHTML = `<div class="row"><h2>${title}</h2>
+    panel.innerHTML = `<div class="panel-header">${icon("settings")}<h2>${title}</h2>
+      <small>${esc(name)}</small>
       ${selected ? tool("deselect", "close", "返回工作流属性") : ""}</div>
-      <div class="fields">
+      ${group("基本信息", "file", `<div class="split">
       <label>名称<input id="name" value="${esc(name)}"></label>
-      <label>标识 ID<input value="${esc(id ?? flow.id)}" readonly></label>
+      <label>标识 ID<input value="${esc(id ?? flow.id)}" readonly></label></div>`)}
       ${
         event
-          ? `${event.parent_path?.length ? `<small>所属事件 · ${esc(event.parent_path.join(" / "))}</small>` : ""}
-        <label>事件类型<select data-prop="type">${options(
+          ? `${group("执行设置", "bot", `${event.parent_path?.length ? `<small>所属事件 · ${esc(event.parent_path.join(" / "))}</small>` : ""}
+        <div class="execution"><label>事件类型<select data-prop="type">${options(
               [
                 ["role", "角色执行"],
                 ["human", "人工确认"],
@@ -114,28 +117,28 @@ export function workflows(ctx, flow) {
           ${options([["", "请选择角色"], ...roles.map((r) => [r.id, r.name + (ctx.project.scopes.roles[r.id] === "global" ? "（全局）" : "（项目）")])], event.role)}</select></label>`
             : ""
         }
-        <label>事件说明<textarea rows="4" data-prop="prompt" placeholder="写明要做什么、要查阅哪些资料、应如何交接">${esc(event.prompt)}</textarea></label>
-        <fieldset><legend>前置状态</legend><div class="checks">${states()
+        </div><label>事件说明<textarea rows="4" data-prop="prompt" placeholder="写明要做什么、要查阅哪些资料、应如何交接">${esc(event.prompt)}</textarea></label>`)}
+        ${group("流转关系", "flows", `<fieldset><legend>前置状态</legend><div class="checks">${states()
           .filter(([key]) => key !== event.to)
           .map(
             ([key, name]) =>
               `<label><input type="checkbox" value="${esc(key)}" ${sources.includes(key) ? "checked" : ""}>${esc(name)}</label>`,
           )
           .join("")}</div></fieldset>
-        ${stateSelect("to", "目标状态", event.to)}
-        <div class="io-paths"><small>角色先读</small><code>Events/${esc(id)}.md</code>
+        ${stateSelect("to", "目标状态", event.to)}`)}
+        ${group("输入与输出", "skill", `<div class="io-paths"><small>角色先读</small><code>Events/${esc(id)}.md</code>
         <small>输入</small>${sources.map((sid) => `<code>States/${esc(sid)}/产物说明.md</code>`).join("")}
-        <small>输出</small><code>States/${esc(event.to)}/产物说明.md</code></div>
+        <small>输出</small><code>States/${esc(event.to)}/产物说明.md</code></div>`, false)}
         <button class="danger plain" id="remove">${icon("trash")}删除事件</button>`
           : selected
-            ? `<label>状态说明<textarea id="state-description" rows="4" placeholder="描述到达此状态时应满足的条件">${esc(flow.state_descriptions?.[id])}</textarea></label>
-          <div class="io-paths"><small>任务中的状态文件</small><code>States/${esc(id)}/状态说明.md</code><code>States/${esc(id)}/产物说明.md</code></div>
+            ? `${group("状态设置", "circle", `<label>状态说明<textarea id="state-description" rows="4" placeholder="描述到达此状态时应满足的条件">${esc(flow.state_descriptions?.[id])}</textarea></label>
+          <div class="io-paths"><small>任务中的状态文件</small><code>States/${esc(id)}/状态说明.md</code><code>States/${esc(id)}/产物说明.md</code></div>`)}
           <button id="insert">${icon("plus")}插入后续步骤</button>
           ${id !== flow.initial && id !== flow.terminal ? '<button class="danger plain" id="remove">删除状态</button>' : ""}`
-            : `${stateSelect("initial", "入口状态", flow.initial)}${stateSelect("terminal", "出口状态", flow.terminal)}
-          <small>${esc(ctx.project.scopes.flows[flow.id] === "global" ? ctx.project.global_flow_dir : ctx.project.flow_dir)}/${esc(flow.id)}.json</small>`
-      }
-      </div>`;
+            : group("流转关系", "flows", `${stateSelect("initial", "入口状态", flow.initial)}${stateSelect("terminal", "出口状态", flow.terminal)}
+          <small>${esc(ctx.project.scopes.flows[flow.id] === "global" ? ctx.project.global_flow_dir : ctx.project.flow_dir)}/${esc(flow.id)}.json</small>`)
+      }`;
+    side.bind(true);
     if (selected)
       $("#deselect").onclick = () => {
         selected = null;
@@ -149,6 +152,7 @@ export function workflows(ctx, flow) {
       };
     $("#name").oninput = (e) => {
       const value = e.target.value;
+      $(".panel-header small").textContent = value;
       if (event) event.name = value;
       else if (selected) flow.states[id] = value;
       else {
@@ -272,6 +276,7 @@ export function workflows(ctx, flow) {
       <div class="floating" id="zoom"></div>
       <button class="plain" id="validation"></button>
       </div><aside id="inspector"></aside>`;
+    side.mount();
     $("#state").onclick = () => {
       selected = { type: "state", id: addState() };
       changed(true);
@@ -342,6 +347,7 @@ export function workflows(ctx, flow) {
     selected = null;
     inspector();
     canvas();
+    $("#name").closest("details").open = true;
     $("#name").focus();
   };
   ctx.commit = async () => ctx.save(await checked(source ? parseSource($("#json").value, ctx.key) : flow));

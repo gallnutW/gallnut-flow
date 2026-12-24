@@ -17,8 +17,9 @@ STATIC_FILES = {
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
     "/flow-canvas.js": ("flow-canvas.js", "text/javascript"),
-    **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("app", "ui", "workflows", "author", "roles", "tasks")},
+    **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("app", "ui", "workflows", "author", "roles", "tasks", "inspector")},
     "/sc.woff2": ("sc.woff2", "font/woff2"),
+    "/inter.woff2": ("inter.woff2", "font/woff2"),
 }
 
 

@@ -65,6 +65,7 @@ class TestConsoleServer(ProjectTestCase):
             ("/flow-canvas.js", "window.FlowCanvas"),
             ("/app.js", "FlowCanvas.mount"),
             ("/ui.js", "export function modal"),
+            ("/inspector.js", "调整侧栏宽度"),
             ("/roles.js", "思考强度"),
             ("/author.js", "工作流生成 Skill"),
             ("/tasks.js", "执行日志"),
@@ -80,6 +81,10 @@ class TestConsoleServer(ProjectTestCase):
                     for tab in ("tasks", "flows", "roles"):
                         self.assertIn(f'data-tab="{tab}"', text)
                 self.assertIn("Content-Security-Policy", resp.headers)
+
+        code, font = self._req("/inter.woff2")
+        self.assertEqual(code, 200)
+        self.assertTrue(font.startswith(b"wOF2"))
 
         code, _ = self._req("/api/overview", headers={"X-GNF-Console": "0"})
         self.assertEqual(code, 403)

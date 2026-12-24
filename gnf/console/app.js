@@ -23,13 +23,13 @@ function rail(tab, key) {
       .map(
         (item) => `<button class="item" data-id="${esc(item.id)}"
       aria-current="${item.id === key}">
-      ${icon(tab === "roles" ? "user" : tab, 19)}
+      ${icon(tab === "roles" ? "user" : tab, 16)}
       <span><strong>${esc(item.name)}</strong><small>${tab === "tasks" ? "" : project.scopes[tab][item.id] === "global" ? "全局 · " : "项目 · "}${esc(tab === "tasks" && item.id === item.name ? item.workflow : item.id)}</small></span>
       ${item.error ? '<span class="danger">!</span>' : tab === "tasks" ? taskBadge(item) : ""}
     </button>`,
       )
       .join("")}</div>
-    <div class="local">仅本机访问</div>`;
+    <div class="local">${icon("lock", 16)}仅本机访问</div>`;
   all(".item").forEach((button) => (button.onclick = () => openPage(tab, button.dataset.id)));
   if (tab !== "tasks") $("#create").onclick = () => create(tab);
   if (tab === "flows") $("#author").onclick = () => {

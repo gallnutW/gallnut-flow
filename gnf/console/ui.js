@@ -29,7 +29,7 @@ export const badge = (value) => `<span class="badge ${esc(value)}">${esc(statuse
 export function taskBadge(task) {
   const label = task.current_states.map((state) => state.name).join("、") || "状态不可用";
   const title = task.started || !task.current_states.length ? label : "入口 · " + label;
-  return `<span class="badge position ${task.finished ? "succeeded" : task.started ? "running" : ""}" title="${esc(title)}"><span>${esc(title)}</span></span>`;
+  return `<span class="badge position ${esc(task.status)}" title="${esc(title)}"><span>${esc(title)}</span></span>`;
 }
 export const options = (pairs, current) =>
   pairs
@@ -39,6 +39,10 @@ export const idInput = (id = "") => `<label>标识 ID<input name="id" value="${e
   pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]*" placeholder="使用字母、数字、短横线或下划线"></label>`;
 
 const icons = {
+  panel: "M3 4h18v16H3zM15 4v16",
+  down: "m6 9 6 6 6-6",
+  lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3",
+  settings: "M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z",
   tasks: "M8 5H5v16h14V5h-3M9 3h6v4H9zM8 13l3 3 5-6",
   flows: "M9 2h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 7v4M6 16v-5h12v5",
   roles:
@@ -71,7 +75,7 @@ export const icon = (
   name,
   size = 17,
 ) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24"
-  fill="none" stroke="currentColor" stroke-width="${name === "more" ? 3.4 : 1.8}" stroke-linecap="round" stroke-linejoin="round">
+  fill="none" stroke="currentColor" stroke-width="${name === "more" ? 3.4 : 1.5}" stroke-linecap="round" stroke-linejoin="round">
   <path d="${icons[name]}"/></svg>`;
 export const tool = (id, glyph, label) =>
   `<button type="button" class="plain" id="${id}" title="${label}" aria-label="${label}">${icon(glyph)}</button>`;

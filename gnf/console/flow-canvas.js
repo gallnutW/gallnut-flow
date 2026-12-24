@@ -1,7 +1,23 @@
 "use strict";
 (() => {
-  const geometry = { state: [154, 38], event: [236, 68] };
+  const geometry = { state: [112, 28], event: [216, 76] };
+  // Saved layouts store top-left coordinates on the original grid. Scale centers
+  // consistently for both automatic and manually positioned nodes.
+  const grid = { state: [154, 38], event: [236, 68] };
   const stride = 282;
+  const spacing = 1.2;
+  function position(type, { x, y }) {
+    return {
+      x: (x + grid[type][0] / 2) * spacing - geometry[type][0] / 2,
+      y: (y + grid[type][1] / 2) * spacing - geometry[type][1] / 2,
+    };
+  }
+  function coordinates(type, centerX, centerY) {
+    return {
+      x: Math.round(centerX / spacing - grid[type][0] / 2),
+      y: Math.round(centerY / spacing - grid[type][1] / 2),
+    };
+  }
   const sources = (e) => (Array.isArray(e.from) ? e.from : [e.from]);
   const esc = (value) =>
     String(value ?? "").replace(
@@ -44,7 +60,7 @@
     }
     for (const [row, items] of rows) {
       items.forEach(({ type, id }, i) => {
-        const x = 200 + stride * (i - (items.length - 1) / 2) - geometry[type][0] / 2;
+        const x = 200 + stride * (i - (items.length - 1) / 2) - grid[type][0] / 2;
         const y = 60 + 174 * Math.floor(row / 2) + (row % 2 ? 72 : 0);
         layout[type + "s"][id] = { x, y };
       });
@@ -84,7 +100,7 @@
       const el = document.createElement("div");
       const [w, h] = geometry[type];
       const saved = flow.layout?.[type + "s"]?.[id];
-      const pos = Number.isFinite(saved?.x) && Number.isFinite(saved?.y) ? saved : layout[type + "s"][id];
+      const pos = position(type, Number.isFinite(saved?.x) && Number.isFinite(saved?.y) ? saved : layout[type + "s"][id]);
       const item = { type, id, el, w, h, ...pos };
       nodes.set(type + id, item);
       el.className = `fc-node fc-${type} ${style}`;
@@ -127,7 +143,7 @@
       node(
         "state",
         id,
-        `${icon(reached ? "check" : kind, 16)}<strong>${esc(name)}</strong>`,
+        `${icon(reached ? "check" : kind, 14)}<strong>${esc(name)}</strong>`,
         kind + (reached ? " reached" : "") + (taskState?.current?.includes(id) ? " current" : ""),
         `${name} (${id})`,
       );
@@ -142,20 +158,20 @@
         : [role?.name || event.role || "未指定角色", !edit || role?.runner === "current" ? "" : role?.runner]
             .filter(Boolean)
             .join(" / ");
-      const el = node(
+      node(
         "event",
         id,
         `<span class="tile">${icon(human ? "user" : "bot", 20)}</span>
         <span class="caption"><strong>${event.parent_path?.length ? "↳ " : ""}${esc(event.name || id)}</strong>
         <small>${esc(who)}${step ? " · " + esc(stepNames[step.status]) : ""}</small></span>
-        ${edit ? icon("edit", 15) : step?.output ? icon("file", 16) : ""}`,
+        ${step?.status === "succeeded" ? icon("check", 16) : step?.output ? icon("file", 16) : ""}`,
         event.type + " " + (step?.status || ""),
         title,
       );
       function connect(from, to) {
         if (!from || !to) return;
         const path = document.createElementNS(svg.namespaceURI, "path");
-        path.setAttribute("class", edit && el.classList.contains("selected") ? "highlight" : step?.status || "");
+        path.setAttribute("class", from.el.classList.contains("selected") || to.el.classList.contains("selected") ? "highlight" : "");
         path.setAttribute("marker-end", "url(#arrow)");
         svg.appendChild(path);
         edges.push({ from, to, path });
@@ -169,6 +185,12 @@
       const sx = a.x + a.w / 2,
         sy = a.y + a.h;
       const d = Math.max(14, Math.abs(y - sy) / 2);
+      if (y > sy + 24 && Math.abs(x - sx) > 24) {
+        const radius = Math.min(16, d - 2, Math.abs(x - sx) / 2);
+        const dx = Math.sign(x - sx) * radius;
+        const mid = sy + d;
+        return `M${sx} ${sy} V${mid - radius} Q${sx} ${mid} ${sx + dx} ${mid} H${x - dx} Q${x} ${mid} ${x} ${mid + radius} V${y}`;
+      }
       return `M${sx} ${sy} C${sx} ${sy + d} ${x} ${y - d} ${x} ${y}`;
     }
     function updateEdges() {
@@ -194,7 +216,7 @@
       const width = Math.max(...items.map((n) => n.x + n.w)) - left;
       const height = Math.max(...items.map((n) => n.y + n.h)) - top;
       const { clientWidth: w, clientHeight: h } = viewport;
-      view.zoom = Math.min(1.1, Math.max(0.1, Math.min((w - 70) / width, (h - 142) / height)));
+      view.zoom = Math.min(1, Math.max(0.1, Math.min((w - 70) / width, (h - 142) / height)));
       view.panX = (w - width * view.zoom) / 2 - left * view.zoom;
       view.panY = (h - height * view.zoom) / 2 - top * view.zoom;
       transform();
@@ -277,7 +299,10 @@
       viewport.onpointercancel();
       if (!moved) return opts.onSelect(item ? { type: item.type, id: item.id } : null);
       if (!item || !edit) return;
-      if (!linking) return opts.onMove(item.type, item.id, item.x, item.y);
+      if (!linking) {
+        const { x, y } = coordinates(item.type, item.x + item.w / 2, item.y + item.h / 2);
+        return opts.onMove(item.type, item.id, x, y);
+      }
       if (item.type === "event") {
         if (target) opts.onConnect({ kind: "event-to-state", eventId: item.id, to: target.id });
       } else if (target?.kind === "event")
@@ -285,7 +310,7 @@
       else if (target) opts.onConnect({ kind: "state-to-state", from: item.id, to: target.id });
       else if (document.elementFromPoint(e.clientX, e.clientY) === viewport) {
         const [x, y] = point(e);
-        opts.onConnect({ kind: "state-to-empty", from: item.id, x: Math.round(x - 77), y: Math.round(y - 19) });
+        opts.onConnect({ kind: "state-to-empty", from: item.id, ...coordinates("state", x, y) });
       }
     };
     updateEdges();

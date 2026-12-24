@@ -16,4 +16,4 @@ gnf = "gnf.cli:main"
 packages = ["gnf", "gnf.flows", "gnf.flows.tasks", "gnf.console", "gnf.project"]
 
 [tool.setuptools.package-data]
-"gnf.console" = ["*.html", "*.css", "*.js", "*.woff2", "OFL.txt", "gnf-workflow-author/SKILL.md", "gnf-workflow-author/agents/openai.yaml"]
+"gnf.console" = ["*.html", "*.css", "*.js", "*.woff2", "OFL.txt", "Inter-OFL.txt", "gnf-workflow-author/SKILL.md", "gnf-workflow-author/agents/openai.yaml"]

@@ -1,15 +1,22 @@
+import { group, inspector as createInspector } from "./inspector.js";
 import { $, all, api, badge, esc, icon, report, showFile, taskBadge, tool } from "./ui.js";
 
 const time = (stamp) => esc(stamp?.slice(5, 19).replace("T", " "));
 const paths = (files) => files.map((path) => `<small class="path">${esc(path)}</small>`).join("");
 
+function logMessage(message = "") {
+  if (message.length <= 72 && !message.includes("\n")) return `<div>${esc(message)}</div>`;
+  return `<details><summary>${esc(message.split("\n")[0].slice(0, 48))}…</summary><p>${esc(message)}</p></details>`;
+}
+
 function overview(task) {
   const { flow, ready, state, data } = task;
-  return `<h2>${task.started ? "当前状态" : "工作流入口"}</h2>
+  return `<div class="panel-header">${icon("tasks")}<h2>任务详情</h2></div>
+    <section class="status-summary"><h2>${task.started ? "当前状态" : "工作流入口"}</h2>
     ${task.current_states.map((item) => `
       <button class="state-link" data-state="${esc(item.id)}">
         <strong>${esc(item.name)}</strong>
-        <small>${item.reached ? "到达于 " + time(item.reached) : "等待 Agent 开始"}</small>
+        <small>${item.reached ? "到达于 <time>" + time(item.reached) + "</time>" : "等待 Agent 开始"}</small>
         ${item.missing ? '<span class="danger">状态说明缺失或为空</span>' : `<span>${esc(item.description)}</span>`}
       </button>`).join("")}
     ${ready.length ? "<h3>当前事件</h3>" : ""}
@@ -20,19 +27,20 @@ function overview(task) {
       <span class="row"><strong>${esc(entry.name)}</strong>${badge(entry.status)}</span>
       <small>${esc(entry.from.map((id) => flow.states[id]).join("、"))} → ${esc(flow.states[entry.to])}</small>
       <span>${esc(entry.progress || entry.feedback || entry.prompt)}</span>
-      ${entry.updated ? `<small>最后记录 · ${time(entry.updated)}</small>` : ""}
+      ${entry.updated ? `<small>最后记录 · <time>${time(entry.updated)}</time></small>` : ""}
     </button>`,
         )
         .join("")
     }
     ${state.error ? `<p class="danger">${esc(state.error)}</p>` : ""}
-    <h3>任务说明</h3><p>${esc(data.requirement)}</p>
+    </section>
+    ${group("任务说明", "file", `<p>${esc(data.requirement)}</p>
     ${
       flow && (!task.started || ready.length)
-        ? `<h3>在 Agent 会话中说</h3><pre>请读取「.gnf/Tasks/${esc(task.id)}/AGENTS.md」，${!task.started ? "执行" : "继续"}该任务。</pre>
-      <small>任务目录中的 AGENTS.md 提供工作流和接续指引。</small>`
+        ? `<details><summary>在 Agent 会话中说</summary><pre>请读取「.gnf/Tasks/${esc(task.id)}/AGENTS.md」，${!task.started ? "执行" : "继续"}该任务。</pre>
+      <small>任务目录中的 AGENTS.md 提供工作流和接续指引。</small></details>`
         : ""
-    }`;
+    }`)}`;
 }
 
 function nodeInfo(task, selected) {
@@ -54,14 +62,14 @@ function nodeInfo(task, selected) {
   const info = isEvent
     ? `${step ? badge(step.status) : ""} · ${esc(role?.name || event.role || "人工确认")}${step ? ` · 第 ${step.round} 轮` : ""}`
     : state.reached[id]
-      ? `已到达 · ${time(state.reached[id])}`
+      ? `已到达 · <time>${time(state.reached[id])}</time>`
       : "尚未到达";
-  return `<div class="row"><h2>${esc(title)}</h2>${tool("task-back", "back", "返回任务详情")}</div>
+  return `<div class="panel-header"><h2>${esc(title)}</h2>${tool("task-back", "back", "返回任务详情")}</div>
     <small>${info}</small>${parents}
     ${!isEvent && event ? `<p>来源事件 · ${esc(event.name)}</p>` : ""}
     ${step?.error ? `<p class="danger">${esc(step.error)}</p>` : ""}
     ${step?.feedback ? `<h3>修改意见</h3><p>${esc(step.feedback)}</p>` : ""}
-    ${entry?.progress ? `<div class="handoff"><small>最后记录 · ${time(entry.updated)}</small>${esc(entry.progress)}</div>` : ""}
+    ${entry?.progress ? `<div class="handoff"><small>最后记录 · <time>${time(entry.updated)}</time></small>${esc(entry.progress)}</div>` : ""}
     <div id="documents">读取中…</div>
     ${
       entry
@@ -75,6 +83,7 @@ function nodeInfo(task, selected) {
 
 export async function tasks(ctx, item) {
   const url = "tasks/" + encodeURIComponent(item?.id);
+  const side = createInspector(ctx);
   let task, selected, view, timer;
 
   async function loadDocuments(panel, { type, id }) {
@@ -102,13 +111,13 @@ export async function tasks(ctx, item) {
 
   function select(value) {
     selected = value;
-    render();
+    render(true);
     if (matchMedia("(max-width: 880px)").matches) {
       $(value ? "#inspector" : ".board").scrollIntoView({ block: "start" });
     }
   }
 
-  function render() {
+  function render(reveal = false) {
     const { name, state, flow } = task;
     const done = Object.values(state.steps).filter((step) => step.status === "succeeded").length;
     const events = task.events.filter((e) => !selected || e[selected.type] === selected.id);
@@ -119,21 +128,22 @@ export async function tasks(ctx, item) {
       </header>
       <div class="graph-layout task-layout" id="editor">
         <div class="board"><div id="canvas"></div><div id="zoom" class="floating"></div>
-          <div class="flow-tag">${icon("flows")}${esc(flow?.name || task.workflow)}</div>
+          <div class="flow-tag">${icon("flows")}<span>${esc(flow?.name || task.workflow)}</span></div>
         </div>
         <aside id="inspector">${selected ? nodeInfo(task, selected) : overview(task)}
-          <h3>执行日志</h3><ol class="timeline">${
+          ${group("执行日志", "tasks", `<ol class="timeline">${
             events
               .reverse()
               .map(
                 (e) => `<li>
-            <small>${time(e.time)}</small><div>${esc(e.message || e.type)}</div>
+            <time>${time(e.time)}</time>${logMessage(e.message || e.type)}
             ${e.artifact ? `<button class="plain" data-art="${esc(e.artifact)}">查看产物说明</button>` : ""}</li>`,
               )
               .join("") || "<small>暂无记录</small>"
-          }</ol>
+          }</ol>`)}
         </aside>
       </div>`;
+    side.mount();
     if (flow)
       ctx.draw({
         flow,
@@ -146,6 +156,7 @@ export async function tasks(ctx, item) {
         onSelect: select,
       });
     else $("#canvas").textContent = "找不到工作流，请检查项目配置。";
+    side.bind(reveal);
     const panel = $("#documents");
     if (panel) loadDocuments(panel, selected).catch((error) => (panel.textContent = error.message));
     if ($("#task-back")) $("#task-back").onclick = () => select(null);
