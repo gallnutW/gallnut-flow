@@ -2,7 +2,7 @@ import { author } from "./author.js";
 import { $, all, api, taskBadge, esc, icon, idInput, modal, report, showFile, toast, tool } from "./ui.js";
 import { workflows } from "./workflows.js";
 import { roles } from "./roles.js";
-import { tasks, taskForm } from "./tasks.js";
+import { tasks } from "./tasks.js";
 
 const pages = { tasks, flows: workflows, roles };
 const labels = { tasks: "任务", flows: "工作流", roles: "角色" };
@@ -16,7 +16,7 @@ let current,
 function rail(tab, key) {
   const list = project[tab];
   $("#rail").innerHTML = `<div class="rail-title"><h2>${labels[tab]}</h2>
-    <button class="plain" id="create" title="新建${labels[tab]}">${icon("plus")}新建</button></div>
+    ${tab === "tasks" ? "<small>只读</small>" : `<button class="plain" id="create" title="新建${labels[tab]}">${icon("plus")}新建</button>`}</div>
     ${tab === "flows" ? `<button id="author">${icon("bot")}对话生成工作流</button>` : ""}
     <div class="items">${list
       .map(
@@ -30,7 +30,7 @@ function rail(tab, key) {
       .join("")}</div>
     <div class="local">仅本机访问</div>`;
   all(".item").forEach((button) => (button.onclick = () => openPage(tab, button.dataset.id)));
-  $("#create").onclick = () => create(tab);
+  if (tab !== "tasks") $("#create").onclick = () => create(tab);
   if (tab === "flows") $("#author").onclick = () => {
     if (current.dirty) return toast("请先保存当前修改，再打开工作流对话", true);
     author(current);
@@ -38,7 +38,6 @@ function rail(tab, key) {
 }
 
 function create(tab) {
-  if (tab === "tasks") return taskForm(current, selected.flows);
   if (!canLeave()) return;
   modal(
     "新建" + labels[tab],
@@ -124,7 +123,6 @@ async function openPage(tab, key = selected[tab], force = false) {
     workspace.innerHTML = `<header class="bar">
         <h1>${esc(item.name)}</h1><span id="saved">已保存</span>
         <div class="tools">
-          ${tab === "flows" ? '<button id="new-task">新建任务</button>' : ""}
           <button id="source">${icon("code")}JSON</button>
           ${tool("delete", "trash", "删除" + labels[tab])}
           <button class="primary" id="save" disabled>${icon("save")}保存</button>
@@ -138,12 +136,6 @@ async function openPage(tab, key = selected[tab], force = false) {
         report(error);
       }
     };
-    if (tab === "flows") {
-      $("#new-task").onclick = () => {
-        if (ctx.dirty) return toast("请先保存工作流", true);
-        taskForm(ctx, key);
-      };
-    }
     $("#save").onclick = async () => {
       try {
         await ctx.commit();

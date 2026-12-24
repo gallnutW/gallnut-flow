@@ -128,7 +128,7 @@
         "state",
         id,
         `${icon(reached ? "check" : kind, 16)}<strong>${esc(name)}</strong>`,
-        kind + (reached ? " reached" : ""),
+        kind + (reached ? " reached" : "") + (taskState?.current?.includes(id) ? " current" : ""),
         `${name} (${id})`,
       );
     }

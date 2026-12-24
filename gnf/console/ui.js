@@ -26,8 +26,11 @@ export const statuses = {
   succeeded: "已完成",
 };
 export const badge = (value) => `<span class="badge ${esc(value)}">${esc(statuses[value] || value)}</span>`;
-export const taskBadge = (task) =>
-  badge(task.status === "running" && task.in_progress.length ? "in_progress" : task.status);
+export function taskBadge(task) {
+  const label = task.current_states.map((state) => state.name).join("、") || "状态不可用";
+  const title = task.started || !task.current_states.length ? label : "入口 · " + label;
+  return `<span class="badge position ${task.finished ? "succeeded" : task.started ? "running" : ""}" title="${esc(title)}"><span>${esc(title)}</span></span>`;
+}
 export const options = (pairs, current) =>
   pairs
     .map(([id, name]) => `<option value="${esc(id)}" ${current === id ? "selected" : ""}>${esc(name)}</option>`)

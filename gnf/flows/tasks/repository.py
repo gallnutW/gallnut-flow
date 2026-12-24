@@ -52,7 +52,7 @@ def _validate_task_flow(root: Path, flow_id: str) -> tuple[dict, dict[str, dict]
 def load_definition(root: Path, base: Path, data: dict, state: dict) -> tuple[dict, dict]:
     """A running task keeps the workflow and roles it started with."""
     path = checked(base / "Runtime/definition.json")
-    if state.get("documents") or (state["status"] != "draft" and state["handoffs"]):
+    if state.get("documents") or state["handoffs"]:
         if not path.is_file():
             raise ValueError(f"缺少原工作流快照 .gnf/Tasks/{base.name}/Runtime/definition.json，请从项目历史恢复")
         saved = parse_json(read_text(path))

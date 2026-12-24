@@ -35,7 +35,6 @@ class Journal:
         self.state = {
             "seq": 0,
             "offset": 0,
-            "status": "draft",
             "handoffs": {},
             "reached": {},
             "steps": {},
@@ -60,6 +59,8 @@ class Journal:
             if event["seq"] != self.state["seq"] + 1:
                 raise ValueError("运行事件序号中断")
             self.state.update(event.get("changes", {}), seq=event["seq"], offset=offset)
+        # Older journals stored a task-wide status. The graph now determines progress.
+        self.state.pop("status", None)
         self.previous = deepcopy(self.state)
 
     def record(

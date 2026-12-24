@@ -32,7 +32,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", f"{mime}; charset=utf-8")
         if status == 405:
-            self.send_header("Allow", ", ".join(self.task_methods()))
+            self.send_header("Allow", "GET")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -42,14 +42,6 @@ class Handler(BaseHTTPRequestHandler):
         )
         self.end_headers()
         self.wfile.write(raw)
-
-    def task_methods(self) -> tuple[str, ...]:
-        path = urlsplit(self.path).path
-        if path == "/api/tasks":
-            return ("GET", "POST")
-        if path.count("/") == 3 and not path.endswith("/"):
-            return ("GET", "DELETE")
-        return ("GET",)
 
     def handle_request(self) -> None:
         host = f"127.0.0.1:{self.server.server_port}"
@@ -66,10 +58,8 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get("X-GNF-Console") != "1"
         ):
             return self.reply(403, {"error": "需要控制台同源请求头"})
-        if (
-            req_path == "/api/tasks" or req_path.startswith("/api/tasks/")
-        ) and self.command not in self.task_methods():
-            return self.reply(405, {"error": "控制台仅允许创建、删除和查看任务，进度由 Agent 会话记录"})
+        if self.command != "GET" and (req_path == "/api/tasks" or req_path.startswith("/api/tasks/")):
+            return self.reply(405, {"error": "控制台仅可查看任务，请在 Agent 会话中创建和执行任务"})
         try:
             body = None
             if self.command in ("POST", "PUT"):

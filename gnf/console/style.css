@@ -296,3 +296,15 @@ pre { white-space: pre-wrap; }
   .author-settings label:first-child { grid-column: 1/-1; }
   .author .modal-body { padding: 12px; gap: 10px; }
 }
+
+.badge.position { min-width: 0; max-width: 38%; }
+.badge.position::before { flex: none; }
+.badge.position span { overflow: hidden; text-overflow: ellipsis; }
+.task-layout .fc-state.current { color: var(--blue); border-color: currentColor; background: #edf5ff; }
+.state-link {
+  display: grid; width: 100%; gap: 4px; text-align: left; justify-content: stretch;
+  padding: 5px 12px; margin: 12px 0; border: 0; border-left: 3px solid var(--blue);
+  border-radius: 0; line-height: 1.6; white-space: pre-wrap;
+}
+.state-link strong { color: var(--blue); font-size: 15px; }
+.state-link span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }

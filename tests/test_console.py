@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from gnf.cli import init_project
 from gnf.console import Handler
+from gnf.flows.store import Conflict
 from gnf.flows.tasks import save_task, task_action
 
 
@@ -63,7 +64,7 @@ class TestConsoleServer(unittest.TestCase):
             ("/ui.js", "export function modal"),
             ("/roles.js", "思考强度"),
             ("/author.js", "工作流生成 Skill"),
-            ("/tasks.js", "运行事件"),
+            ("/tasks.js", "执行日志"),
             ("/workflows.js", "添加事件"),
             ("/style.css", ".fc-node"),
         ):
@@ -352,15 +353,21 @@ print(json.dumps({"message": "ok", "flow": flow}))
         self.assertEqual(self._req("/api/roles/helper", method="DELETE")[0], 200)
         self.assertEqual(self._req("/api/skills/style-check", method="DELETE")[0], 200)
 
-    def test_named_tasks_share_a_flow_and_delete_only_the_selected_task(self):
+    def test_console_can_only_read_named_tasks_sharing_a_flow(self):
         name = "文章 搜索 #1? 50% + A"
         route = "/api/tasks/" + quote(name, safe="")
         payload = {"name": name, "workflow": "standard", "requirement": "添加搜索"}
-        code, raw = self._req("/api/tasks", "POST", payload)
+        self.assertEqual(self._req("/api/tasks", "POST", payload)[0], 405)
+        self.assertFalse((self.root / ".gnf/Tasks" / name).exists())
+        save_task(self.root, payload)
+        code, raw = self._req(route)
         self.assertEqual(code, 200, raw)
         task = json.loads(raw)
         self.assertEqual(task["id"], name)
         self.assertEqual(task["status"], "draft")
+        self.assertFalse(task["started"])
+        self.assertEqual(task["current_states"][0]["id"], "submitted")
+        self.assertIsNone(task["current_states"][0]["reached"])
         self.assertEqual(task["ready"], [])
         self.assertEqual(task["state"]["steps"], {})
         base = self.root / ".gnf/Tasks" / name
@@ -368,10 +375,12 @@ print(json.dumps({"message": "ok", "flow": flow}))
         self.assertIn("gnf-standard/SKILL.md", (base / "AGENTS.md").read_text())
         self.assertEqual((base / "task.md").read_text().strip(), "添加搜索")
         self.assertEqual(json.loads(self._req(route)[1])["id"], name)
-        self.assertEqual(self._req("/api/tasks", "POST", dict(payload, name=name.lower()))[0], 409)
-        self.assertEqual(self._req("/api/tasks", "POST", dict(payload, workflow="minimal"))[0], 409)
+        with self.assertRaises(Conflict):
+            save_task(self.root, dict(payload, name=name.lower()))
+        with self.assertRaises(Conflict):
+            save_task(self.root, dict(payload, workflow="minimal"))
         second = "另一任务"
-        self.assertEqual(self._req("/api/tasks", "POST", dict(payload, name=second))[0], 200)
+        save_task(self.root, dict(payload, name=second))
         self.assertEqual({t["name"] for t in json.loads(self._req("/api/tasks")[1])}, {name, second})
         self.assertEqual(self._req("/api/flows/standard", "DELETE")[0], 409)
         task_action(self.root, name, {"action": "start"})
@@ -379,22 +388,23 @@ print(json.dumps({"message": "ok", "flow": flow}))
         self.assertNotIn("artifacts_dir", item)
         self.assertFalse((base / "Artifacts").exists())
         (self.root / item["output"]).write_text("查看项目中的文件")
-        self.assertEqual(self._req(route + "?revision=" + task["revision"], "DELETE")[0], 409)
+        self.assertEqual(self._req(route + "?revision=" + task["revision"], "DELETE")[0], 405)
         self.assertTrue(base.exists())
         newer = json.loads(self._req(route)[1])
-        self.assertEqual(self._req(route + "?revision=" + newer["revision"], "DELETE")[0], 200)
-        self.assertFalse(base.exists())
+        self.assertEqual(self._req(route + "?revision=" + newer["revision"], "DELETE")[0], 405)
+        self.assertTrue(base.exists())
         self.assertTrue((self.root / ".gnf/Tasks" / second / "task.md").is_file())
         self.assertTrue((self.root / ".gnf/Flow/standard.json").is_file())
 
     def test_task_name_boundaries_and_unrelated_files(self):
         payload = {"workflow": "minimal", "requirement": "内容"}
         for name in (".", "..", "a/b", "a\\b", "../Flow", "", " ", ".git", "a\nb", "字" * 86):
-            self.assertEqual(self._req("/api/tasks", "POST", dict(payload, name=name))[0], 400)
+            with self.assertRaises(ValueError):
+                save_task(self.root, dict(payload, name=name))
         (self.root / ".gnf/Tasks/link").symlink_to(self.root / ".gnf/Flow", target_is_directory=True)
         (self.root / ".gnf/Tasks/notes").mkdir()
         for name in ("link", "notes", "..%2FFlow", "%2E%2E"):
-            self.assertEqual(self._req("/api/tasks/" + name, "DELETE")[0], 400)
+            self.assertEqual(self._req("/api/tasks/" + name, "DELETE")[0], 405)
         self.assertTrue((self.root / ".gnf/Tasks/notes").is_dir())
         self.assertTrue((self.root / ".gnf/Flow/standard.json").is_file())
 
@@ -408,8 +418,12 @@ print(json.dumps({"message": "ok", "flow": flow}))
         def snapshot():
             return {p: p.read_bytes() for p in base.rglob("*") if p.is_file()}
 
+        (base / "AGENTS.md").unlink()
         before = snapshot()
+        self.assertEqual(self._req("/api/flows/sync", "POST", {})[0], 200)
         for method, route, body in [
+            ("POST", "/api/tasks", dict(data, name="new")),
+            ("DELETE", "/api/tasks/demo", None),
             ("PUT", "/api/tasks/demo", data),
             ("PATCH", "/api/tasks/demo", data),
             *(

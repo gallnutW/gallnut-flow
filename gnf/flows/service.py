@@ -33,14 +33,12 @@ from .store import (
 )
 from .tasks import (
     Journal,
-    delete_task,
     global_events,
     list_tasks,
     next_steps,
     public_event,
     read_artifact,
     read_events,
-    save_task,
     task_detail,
     task_documents,
 )
@@ -112,7 +110,7 @@ def request(root: Path, method: str, url: str, body: dict | None = None):
             case "DELETE", ["skills", key]:
                 return delete_skill(root, key)
             case "POST", ["flows", "sync"]:
-                return sync_skills(root)
+                return sync_skills(root, include_tasks=False)
             case "GET", ["flows"]:
                 return list_resources(root, "flows")
             case "GET", ["flows", key]:
@@ -133,11 +131,6 @@ def request(root: Path, method: str, url: str, body: dict | None = None):
                 return save_resource(root, "roles", key, body or {})
             case "DELETE", ["roles", key]:
                 return delete_resource(root, "roles", key)
-            case "POST", ["tasks"]:
-                key = save_task(root, body or {})
-                return task_detail(root, key)
-            case "DELETE", ["tasks", key]:
-                return delete_task(root, key, query.get("revision", [None])[0])
             case "GET", ["tasks"]:
                 return list_tasks(root)
             case "GET", ["tasks", key]:

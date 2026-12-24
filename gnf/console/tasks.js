@@ -1,31 +1,18 @@
-import { $, all, api, badge, esc, icon, modal, options, report, showFile, taskBadge, tool } from "./ui.js";
+import { $, all, api, badge, esc, icon, report, showFile, taskBadge, tool } from "./ui.js";
 
 const time = (stamp) => esc(stamp?.slice(5, 19).replace("T", " "));
 const paths = (files) => files.map((path) => `<small class="path">${esc(path)}</small>`).join("");
 
-export function taskForm(ctx, workflow) {
-  const flows = ctx.project.flows.filter((flow) => !flow.error);
-  if (!flows.length) return modal("新建任务", "请先在工作流页面保存一个有效的工作流。");
-  modal(
-    "新建任务",
-    `<label>任务名称<input name="name" required autofocus placeholder="例如，博客文章搜索">
-      <small>名称将用作 .gnf/Tasks 下的目录名，支持中文和空格，不能重名。</small></label>
-    <label>工作流<select name="workflow" required>${options(
-      flows.map((f) => [f.id, f.name + " · " + f.id]),
-      workflow,
-    )}</select></label>
-    <label>任务说明<textarea name="requirement" rows="5" required placeholder="写下目标、要求或需要先读的文件路径"></textarea></label>`,
-    "创建任务",
-    async (data) => {
-      const task = await api("tasks", "POST", { ...data, name: data.name.trim() });
-      await ctx.openPage("tasks", task.id, true);
-    },
-  );
-}
-
 function overview(task) {
   const { flow, ready, state, data } = task;
-  return `<h2>当前阶段</h2>
+  return `<h2>${task.started ? "当前状态" : "工作流入口"}</h2>
+    ${task.current_states.map((item) => `
+      <button class="state-link" data-state="${esc(item.id)}">
+        <strong>${esc(item.name)}</strong>
+        <small>${item.reached ? "到达于 " + time(item.reached) : "等待 Agent 开始"}</small>
+        ${item.missing ? '<span class="danger">状态说明缺失或为空</span>' : `<span>${esc(item.description)}</span>`}
+      </button>`).join("")}
+    ${ready.length ? "<h3>当前事件</h3>" : ""}
     ${
       ready
         .map(
@@ -36,14 +23,13 @@ function overview(task) {
       ${entry.updated ? `<small>最后记录 · ${time(entry.updated)}</small>` : ""}
     </button>`,
         )
-        .join("") ||
-      `<p>${esc(task.status === "draft" ? "等待你在 Agent 会话中发起任务" : task.status === "succeeded" ? flow?.states[flow.terminal] || "已完成" : "暂无进行中的事件")}</p>`
+        .join("")
     }
     ${state.error ? `<p class="danger">${esc(state.error)}</p>` : ""}
     <h3>任务说明</h3><p>${esc(data.requirement)}</p>
     ${
-      task.status === "draft" || ready.length
-        ? `<h3>在 Agent 会话中说</h3><pre>请读取「.gnf/Tasks/${esc(task.id)}/AGENTS.md」，${task.status === "draft" ? "执行" : "继续"}该任务。</pre>
+      flow && (!task.started || ready.length)
+        ? `<h3>在 Agent 会话中说</h3><pre>请读取「.gnf/Tasks/${esc(task.id)}/AGENTS.md」，${!task.started ? "执行" : "继续"}该任务。</pre>
       <small>任务目录中的 AGENTS.md 提供工作流和接续指引。</small>`
         : ""
     }`;
@@ -130,14 +116,13 @@ export async function tasks(ctx, item) {
         <h1>${esc(name)}</h1>${taskBadge(task)}
         <small class="task-id" title=".gnf/Tasks/${esc(task.id)}">.gnf/Tasks/${esc(task.id)}</small>
         <small class="completion">已完成 ${done} / ${Object.keys(flow?.events || state.steps).length} 个事件</small>
-        ${tool("delete-task", "trash", "删除任务")}
       </header>
       <div class="graph-layout task-layout" id="editor">
         <div class="board"><div id="canvas"></div><div id="zoom" class="floating"></div>
           <div class="flow-tag">${icon("flows")}${esc(flow?.name || task.workflow)}</div>
         </div>
         <aside id="inspector">${selected ? nodeInfo(task, selected) : overview(task)}
-          <h3>运行事件</h3><ol class="timeline">${
+          <h3>执行日志</h3><ol class="timeline">${
             events
               .reverse()
               .map(
@@ -149,26 +134,11 @@ export async function tasks(ctx, item) {
           }</ol>
         </aside>
       </div>`;
-    $("#delete-task").onclick = async () => {
-      const { id, revision } = task;
-      if (
-        !confirm(
-          `确定删除 .gnf/Tasks/${id}？整个任务目录及其中的说明和进度记录都会删除，无法撤销。请先确认没有 Agent 正在写入。`,
-        )
-      )
-        return;
-      try {
-        await api(url + "?revision=" + revision, "DELETE");
-        if (ctx.active()) await ctx.reload();
-      } catch (error) {
-        report(error);
-      }
-    };
     if (flow)
       ctx.draw({
         flow,
         mode: "task",
-        taskState: state,
+        taskState: { ...state, current: task.current_states.map((item) => item.id) },
         roles: task.roles,
         selected,
         view,
@@ -179,6 +149,8 @@ export async function tasks(ctx, item) {
     const panel = $("#documents");
     if (panel) loadDocuments(panel, selected).catch((error) => (panel.textContent = error.message));
     if ($("#task-back")) $("#task-back").onclick = () => select(null);
+    for (const button of all(".state-link[data-state]"))
+      button.onclick = () => select({ type: "state", id: button.dataset.state });
     for (const button of all("[data-event]"))
       button.onclick = () => select({ type: "event", id: button.dataset.event });
     for (const button of all("[data-art]"))
@@ -197,11 +169,16 @@ export async function tasks(ctx, item) {
       const latest = list.find((t) => t.id === item?.id);
       if ((!latest && (item || list.length)) || latest?.error !== item?.error) return ctx.reload();
       if (JSON.stringify(list) !== JSON.stringify(ctx.project.tasks)) ctx.updateTasks(list);
-      if (!latest || latest.error || task?.revision === latest.revision) return;
+      if (!latest || latest.error) return;
+      if (task?.revision === latest.revision && task.position_revision === latest.position_revision) return;
       const data = await api(url);
       if (!ctx.active()) return;
       const scroll = $("#inspector")?.scrollTop || 0;
+      if (task && task.data.instance !== data.data.instance) selected = view = null;
       task = data;
+      if (task.flow) {
+        for (const state of task.current_states) task.flow.states[state.id] = state.name;
+      }
       render();
       $("#inspector").scrollTop = scroll;
     } finally {
@@ -212,8 +189,6 @@ export async function tasks(ctx, item) {
   if (!item || item.error)
     ctx.workspace.innerHTML = `<div class="empty">${icon("tasks", 38)}
     <h2>${item ? "无法读取 " + esc(item.id) : "还没有任务"}</h2>
-    <p>${esc(item?.error || "选择工作流并填写任务说明，创建后即可在 Agent 会话中按名称执行。")}</p>
-    ${item ? "" : `<button class="primary" id="begin">${icon("plus")}新建任务</button>`}</div>`;
-  if ($("#begin")) $("#begin").onclick = () => $("#create").click();
+    <p>${esc(item?.error || "向 Agent 描述新需求，选择工作流后即可在这里查看进展。")}</p></div>`;
   await refresh();
 }

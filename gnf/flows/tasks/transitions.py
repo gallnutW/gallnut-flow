@@ -42,16 +42,12 @@ def _advance(journal: Journal, flow: dict, plan: dict) -> None:
     """Expose eligible events to the caller. No execution or polling occurs here."""
     state = journal.state
     if flow["terminal"] in state["reached"]:
-        state["status"] = "succeeded"
         return
     for eid, edge in plan.items():
         step = state["steps"][eid]
         if step["status"] != "pending" or not all(s in state["reached"] for s in as_list(edge["from"])):
             continue
         step["status"] = "waiting" if edge["type"] == "human" else "ready"
-    state["status"] = (
-        "running" if any(s["status"] in ("ready", "in_progress") for s in state["steps"].values()) else "waiting"
-    )
 
 
 def _handoff(journal: Journal, edge: dict, content: str | None, comment: str) -> str:
@@ -88,19 +84,17 @@ def task_action(root: Path, key: str, body: dict) -> None:
     data = load_task(base)
     journal = Journal(base)
     state = journal.state
-    op, status = body.get("action"), state["status"]
+    op = body.get("action")
     eid = str(body.get("event") or "")
     comment = str(body.get("comment") or "").strip()
-    if status in ("succeeded", "cancelled"):
-        raise Conflict("任务已结束")
-    if status != "draft" and not state["handoffs"]:
-        raise Conflict("此任务由旧调度器创建，保留原记录。请新建任务使用 Markdown 交接。")
     if not state.get("documents"):
         raise Conflict("请先运行 gnf flow sync 为旧任务生成 Markdown 说明")
     flow, _ = load_definition(root, base, data, state)
+    if flow["terminal"] in state["reached"]:
+        raise Conflict("任务已结束")
     plan = build_plan(flow)
     if op == "start":
-        if status != "draft":
+        if state["reached"]:
             raise Conflict("任务已登记，请用 gnf resume 查看进度")
         if not checked(base / "task.md").is_file():
             write_text(base / "task.md", data["requirement"] + "\n")
@@ -118,7 +112,7 @@ def task_action(root: Path, key: str, body: dict) -> None:
             "state-reached", cat="state", state=initial, message=f"到达入口「{flow['states'][initial]}」"
         )
     elif op in ("progress", "complete", "approve", "reject"):
-        if status not in ("running", "waiting", "paused") or eid not in plan:
+        if eid not in plan or eid not in state["steps"]:
             raise Conflict("任务或事件当前不可记录")
         edge, step = plan[eid], state["steps"][eid]
         human = edge["type"] == "human"
@@ -137,7 +131,6 @@ def task_action(root: Path, key: str, body: dict) -> None:
             if not comment or len(comment) > 4000:
                 raise ValueError("请用 1 到 4000 个字符描述工作进度与下一步")
             step.update(status="in_progress", progress=comment, updated=now_iso())
-            state["status"] = "running"
             journal.record(
                 "role-progress",
                 cat="role",
@@ -181,7 +174,7 @@ def task_action(root: Path, key: str, body: dict) -> None:
                 state=edge["to"],
                 message=f"到达「{flow['states'][edge['to']]}」",
             )
-            if state["status"] == "succeeded":
+            if edge["to"] == flow["terminal"]:
                 journal.record("task-succeeded", cat="task", message="任务完成")
     else:
         raise ValueError(f"不支持的操作：{op}")

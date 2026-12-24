@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from gnf.cli import init_project, run
-from gnf.flows.entrypoint import skill_path
+from gnf.flows.entrypoint import ROOT_GUIDE, _OLD_ROOT_GUIDE, install_root_guide, skill_path
 from gnf.flows.skills import save_skill
 from gnf.flows.store import Conflict, load_resource, save_resource
 from gnf.flows.tasks import Journal, save_task
@@ -86,6 +86,47 @@ class TestProtocol(unittest.TestCase):
             init_project(root)
             self.assertEqual(agents.read_bytes(), first + b"More notes")
             self.assertEqual(claude.read_bytes(), b"local")
+
+    def test_new_request_guide_upgrades_only_the_unmodified_template(self):
+        path = self.root / "AGENTS.md"
+        original = "项目约定\n" + _OLD_ROOT_GUIDE + "其他内容\n"
+        path.write_bytes(original.replace("\n", "\r\n").encode())
+        self.assertTrue(install_root_guide(path))
+        self.assertEqual(path.read_text(), original.replace(_OLD_ROOT_GUIDE, ROOT_GUIDE))
+        self.assertIn("等待明确答复", path.read_text())
+        self.assertIn("不使用工作流", path.read_text())
+        self.assertIn("gnf start", path.read_text())
+        self.assertFalse(install_root_guide(path))
+        custom = original.replace("普通开发请求", "自定义要求")
+        path.write_text(custom)
+        self.assertFalse(install_root_guide(path))
+        self.assertEqual(path.read_text(), custom)
+
+    def test_position_uses_local_descriptions_and_ignores_legacy_status(self):
+        for name in ("one", "two"):
+            self.call("start", "standard", "--name", name, "--requirement", "搜索")
+        before = {t["id"]: t for t in self.call("flow", "list")}
+        base = self.root / ".gnf/Tasks/one"
+        file = base / "States/submitted/状态说明.md"
+        file.write_text("# 搜索需求已收集\n\n先梳理搜索范围")
+        cache = base / "Runtime/state.json"
+        saved = json.loads(cache.read_text())
+        self.assertNotIn("status", saved)
+        cache.write_text(json.dumps(dict(saved, status="succeeded")))
+        after = {t["id"]: t for t in self.call("flow", "list")}
+        self.assertEqual(before["two"], after["two"])
+        self.assertNotEqual(before["one"]["position_revision"], after["one"]["position_revision"])
+        self.assertEqual(after["one"]["current_states"][0]["name"], "搜索需求已收集")
+        result = self.call("resume", "one")
+        self.assertEqual(result["current_states"][0]["description"], "先梳理搜索范围")
+        self.assertFalse(result["finished"])
+        file.unlink()
+        self.assertTrue(self.call("resume", "one")["current_states"][0]["missing"])
+        file.write_text("# 搜索需求已收集")
+        result = self.call("complete", "one", "--event", "analyze", "--file", "-", stdin="方案")
+        self.assertEqual([s["id"] for s in result["current_states"]], ["planned"])
+        result = self.call("reject", "one", "--event", "confirm", "--comment", "重做")
+        self.assertEqual(result["current_states"][0]["name"], "搜索需求已收集")
 
     def test_init_skips_linked_guide(self):
         guide = self.root / "AGENTS.md"
@@ -305,9 +346,15 @@ class TestProtocol(unittest.TestCase):
         self.call("complete", tid, "--event", "a", "--file", "-", stdin="A")
         current = self.call("resume", tid)
         self.assertEqual(current["completed"], ["a"])
+        self.assertEqual({s["id"] for s in current["current_states"]}, {"start", "a"})
         self.assertEqual(current["ready"][0]["progress"], "正在处理 B")
         self.call("complete", tid, "--event", "join", "--file", "-", stdin="skip", ok=False)
         joined = self.call("complete", tid, "--event", "b", "--file", "-", stdin="B")["ready"][0]
+        position = self.call("resume", tid)["current_states"]
+        self.assertEqual({s["id"] for s in position}, {"a", "b"})
+        result = self.call("complete", tid, "--event", "join", "--file", "-", stdin="AB")
+        self.assertTrue(result["finished"])
+        self.assertEqual([s["id"] for s in result["current_states"]], ["end"])
         self.assertEqual([(self.root / p).read_text() for p in joined["inputs"]], ["A", "B"])
         guide = (self.root / joined["event_file"]).read_text()
         for path in [*joined["inputs"], joined["output"]]:

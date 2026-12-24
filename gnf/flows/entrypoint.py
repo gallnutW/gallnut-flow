@@ -21,7 +21,7 @@ from .store import (
 )
 
 
-ROOT_GUIDE = """<!-- GNF:START -->
+_OLD_ROOT_GUIDE = """<!-- GNF:START -->
 ## Gallnut Flow
 
 仅在用户询问工作流、查看任务或明确要求使用 gnf、执行或继续已有任务时使用以下指引。普通开发请求无需启动工作流。
@@ -33,13 +33,29 @@ ROOT_GUIDE = """<!-- GNF:START -->
 """
 
 
+ROOT_GUIDE = """<!-- GNF:START -->
+## Gallnut Flow
+
+- 收到需要动手实施的独立新需求时，先在项目根目录运行 `gnf flow flows` 和 `gnf flow list`。纯问答、当前工作的补充修改、用户明确跳过工作流时无需询问。继续已有任务时直接定位该任务，不要重复创建。
+- 根据需求、工作流名称、状态和事件推荐合适的现有工作流，列出可用选项（名称、ID、简短理由），同时提供“不使用工作流，直接处理”。如可能是已有任务，提供继续该任务的选项。没有可用工作流时说明情况，可直接处理。
+- 询问用户选择并等待明确答复，即使只有一个工作流也要询问。用户已明确指定新任务使用的工作流时无需重复询问。确认前不要创建任务或开始实施。选择直接处理时不创建任务。
+- 用户选定工作流后，按原始需求拟定不重名的简短任务名，运行 `gnf start 工作流ID --name "任务名" --requirement "完整需求"`，正确转义参数。不要覆盖或自动接续同名目录。
+- 执行或继续任务前，读取 `.gnf/Tasks/<任务名>/AGENTS.md`，按其中的指引读取需求、工作流 Skill 并用 `gnf resume` 核对当前状态和事件。遇到人工确认时等待用户决定。
+<!-- GNF:END -->
+"""
+
+
 def install_root_guide(path: Path) -> bool:
-    """Append once, keeping project instructions and local edits intact."""
+    """Install once or upgrade an untouched legacy block, preserving local instructions."""
     checked(path)
     data = path.read_bytes() if path.exists() else b""
-    if b"<!-- GNF:START -->" in data.splitlines():
-        return False
     newline = b"\r\n" if b"\r\n" in data else b"\n"
+    if b"<!-- GNF:START -->" in data.splitlines():
+        old = _OLD_ROOT_GUIDE.encode().replace(b"\n", newline)
+        if old not in data:
+            return False
+        path.write_bytes(data.replace(old, ROOT_GUIDE.encode().replace(b"\n", newline), 1))
+        return True
     with path.open("ab") as file:
         if data:
             file.write(newline if data.endswith(b"\n") else newline * 2)
@@ -73,7 +89,7 @@ def render_task_guide(name: str, workflow: str) -> str:
 gnf resume {task}
 ~~~
 
-确认 `workflow` 为 `{workflow}`。仅当 `status` 为 `draft` 且用户要求执行时，运行下面的命令。
+确认 `workflow` 为 `{workflow}`。查看 `current_states` 中的状态说明。仅当 `started` 为 false 且用户要求执行时，运行下面的命令。
 
 ~~~sh
 gnf flow start {task}
@@ -101,8 +117,8 @@ description: {json.dumps(description, ensure_ascii=False)}
 ## 定位任务
 
 - 已有任务先读任务目录的 `AGENTS.md` 和 `task.md`。使用其中已转义的路径作为一个参数，运行 `gnf resume 任务路径`，核对 `workflow` 为 `{key}`。不确定任务名时用 `gnf flow list` 查找。
-- 仅当任务为 `draft` 且用户要求执行时，运行 `gnf flow start 任务路径`。已有进度时直接接续。
-- 仅当用户明确要求新建时，运行 `gnf start {key} --name "任务名" --requirement "需求"`。
+- 核对 `current_states` 中的状态说明。仅当 `started` 为 false 且用户要求执行时，运行 `gnf flow start 任务路径`。已有进度时直接接续。
+- 新需求先用 `gnf flow flows` 列出工作流并让用户选择或跳过。仅当用户选定此工作流新建任务时，运行 `gnf start {key} --name "任务名" --requirement "需求"`。
 
 ## 处理当前事件
 
@@ -149,11 +165,13 @@ def publish(root: Path, flow: dict) -> Path:
     return path
 
 
-def sync_skills(root: Path) -> dict:
+def sync_skills(root: Path, *, include_tasks: bool = True) -> dict:
     entries = {}
     for flow in list_resources(root, "flows"):
         if "error" not in flow:
             entries[flow["id"]] = publish(root, flow).relative_to(root).as_posix()
+    if not include_tasks:
+        return entries
     # Give pre-existing tasks the same entry point without replacing local instructions.
     for name in task_names(root):
         base = task_path(root, name)
