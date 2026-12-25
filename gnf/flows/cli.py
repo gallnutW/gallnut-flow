@@ -17,7 +17,7 @@ from .store import ident, lock, parse_json, task_name
 from .tasks import next_steps, save_task, task_action
 
 
-def main(argv: list[str]) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="gnf flow", description="任务、状态、角色、技能与事件命令行")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -63,11 +63,19 @@ def main(argv: list[str]) -> int:
         else:
             p.add_argument("--comment", default="")
 
-    args = parser.parse_args(argv)
+    return parser
+
+
+def task_key(value: str) -> str:
+    return task_name(value.removeprefix("./").removeprefix(".gnf/Tasks/").removesuffix("/"))
+
+
+def main(argv: list[str]) -> int:
+    args = build_parser().parse_args(argv)
     root = project_root(optional=True)
     cmd = args.command
     if hasattr(args, "id"):
-        key = task_name(args.id.removeprefix("./").removeprefix(".gnf/Tasks/").removesuffix("/"))
+        key = task_key(args.id)
         url = "/api/tasks/" + quote(key, safe="")
 
     if cmd in ("next", "status", "resume"):

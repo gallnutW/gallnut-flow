@@ -322,13 +322,33 @@ gnf console --port 4175   # 指定端口
 
 ## 8. CLI 命令速查
 
-在项目根目录运行（均输出 JSON 格式结果，便于脚本和 Agent 解析）：
+任务和工作流命令输出 JSON，便于脚本和 Agent 解析。
+
+### Shell 自动补全
+
+安装或更新 `gnf` 后，按当前 Shell 选择一行执行。要让新终端也生效，将同一行写入对应的启动文件。
+
+| Shell | 启用命令 | 启动文件 |
+| --- | --- | --- |
+| Bash | `source <(gnf completion bash)` | `~/.bashrc` |
+| Zsh | `source <(gnf completion zsh)` | `~/.zshrc`，放在 `compinit` 之后 |
+| Fish | `gnf completion fish \| source` | `~/.config/fish/config.fish` |
+
+如果 Zsh 尚未初始化补全，先运行 `autoload -Uz compinit && compinit`。生成脚本不会修改启动文件。
+
+输入以下命令并在末尾空格后按 Tab 测试。补全只读取当前项目和全局配置，不会执行任务。
+
+- `gnf flow ` 列出子命令，`gnf flow flows --scope ` 提示 `project` 和 `global`。
+- `gnf start ` 提示工作流 ID，`gnf resume ` 提示已有任务名。
+- `gnf complete 任务名 --event ` 提示当前可执行的角色事件，`gnf approve 任务名 --event ` 提示待确认的人工事件。选定事件后可用 `--round ` 补全轮次。
+- `gnf flow validate `、`--file ` 和 `--requirement-file ` 使用 Shell 的路径补全。
 
 ### 顶层命令
 
 | 命令 | 说明 |
 | --- | --- |
 | `gnf --version` | 查看版本号 |
+| `gnf completion (bash \| zsh \| fish)` | 输出指定 Shell 的补全脚本 |
 | `gnf init [--console \| --no-console] [--port 4174]` | 初始化项目，交互终端默认打开控制台 |
 | `gnf console [--port 4174]` | 启动本机控制台 |
 | `gnf start <flow_id> [--name 名] (--requirement 文本 \| --requirement-file 路径)` | 登记新任务、记录入口状态并返回下一步信息（等价于 `gnf flow record`） |

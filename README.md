@@ -27,6 +27,8 @@
 uv tool install --reinstall .
 ```
 
+可选启用 [Tab 自动补全](docs/manual.md#shell-自动补全)。例如在 Bash 中运行 `source <(gnf completion bash)`，输入 `gnf fl` 后按 Tab 即可补全为 `gnf flow`。
+
 ### 2. 初始化并打开控制台
 
 切换到**要使用工作流的项目根目录**运行：

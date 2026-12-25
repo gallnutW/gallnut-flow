@@ -56,25 +56,19 @@ def init_project(root: Path) -> int:
     return 0
 
 
-def run(argv: list[str]) -> int:
-    if argv and argv[0] in (
-        "flow",
-        "start",
-        "resume",
-        "progress",
-        "next",
-        "status",
-        "complete",
-        "approve",
-        "reject",
-    ):
-        from gnf.flows.cli import main as flow_main
+FLOW_ALIASES = {
+    "start": "登记需求与工作流快照",
+    "resume": "只读查看断点、阅读顺序和已有产物",
+    "progress": "记录当前事件的进度与下一步",
+    "next": "读取可执行事件和交接路径",
+    "status": "查看任务进度",
+    "complete": "提交事件交接文档",
+    "approve": "记录人工通过",
+    "reject": "记录人工退回",
+}
 
-        if argv[0] == "flow":
-            return flow_main(argv[1:])
-        if argv[0] == "start":
-            return flow_main(["record", *argv[1:]])
-        return flow_main(argv)
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="gnf", description="Gallnut Flow · 极简任务/状态/角色/事件工作流")
     try:
         release = version("gallnut-flow")
@@ -83,23 +77,43 @@ def run(argv: list[str]) -> int:
     parser.add_argument("--version", action="version", version="gnf " + release)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("flow", help="任务、状态、角色与事件 CLI")
-    for name, help_text in (
-        ("start", "登记需求与工作流快照"),
-        ("resume", "只读查看断点、阅读顺序和已有产物"),
-        ("progress", "记录当前事件的进度与下一步"),
-        ("next", "读取可执行事件和交接路径"),
-        ("status", "查看任务进度"),
-        ("complete", "提交事件交接文档"),
-        ("approve", "记录人工通过"),
-        ("reject", "记录人工退回"),
-    ):
+    for name, help_text in FLOW_ALIASES.items():
         sub.add_parser(name, help=help_text)
+    completion = sub.add_parser("completion", help="输出 Shell 自动补全脚本")
+    completion.add_argument("shell", choices=("bash", "zsh", "fish"))
     init = sub.add_parser("init", help="初始化项目并在交互终端打开控制台")
     init.add_argument("--console", action=argparse.BooleanOptionalAction, help="强制打开或跳过控制台")
     init.add_argument("--port", "-p", type=int, default=4174, help="控制台端口")
     console = sub.add_parser("console", help="启动本机控制台")
     console.add_argument("--port", "-p", type=int, default=4174, help="监听端口（默认 4174）")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def flow_args(argv: list[str]) -> list[str] | None:
+    if argv and argv[0] == "flow":
+        return argv[1:]
+    if argv and argv[0] in FLOW_ALIASES:
+        return ["record", *argv[1:]] if argv[0] == "start" else argv
+    return None
+
+
+def run(argv: list[str]) -> int:
+    if argv and argv[0] == "--complete":
+        from gnf.completion import complete
+
+        complete(argv[1:])
+        return 0
+    forwarded = flow_args(argv)
+    if forwarded is not None:
+        from gnf.flows.cli import main as flow_main
+
+        return flow_main(forwarded)
+    args = build_parser().parse_args(argv)
+    if args.command == "completion":
+        from gnf.completion import SCRIPTS
+
+        print(SCRIPTS[args.shell])
+        return 0
     root = project_root(optional=True)
     if args.command == "init":
         init_project(root)
